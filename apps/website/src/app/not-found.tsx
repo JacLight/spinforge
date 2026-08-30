@@ -59,8 +59,8 @@ export default function NotFound() {
             <Link href="/docs/quick-start" className="text-indigo-600 hover:text-indigo-700">
               Quick Start
             </Link>
-            <Link href="/docs/cli/overview" className="text-indigo-600 hover:text-indigo-700">
-              CLI Reference
+            <Link href="/docs/api/deploy" className="text-indigo-600 hover:text-indigo-700">
+              API Reference
             </Link>
           </div>
         </div>

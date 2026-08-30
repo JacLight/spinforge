@@ -220,21 +220,39 @@ class ManifestService {
     // entirely for static sites. Fall back to Railpack auto-detection when the
     // detector didn't provide commands.
     const aiBuild = [manifest.installCommand, manifest.buildCommand].filter(Boolean).join(' && ');
-    const staticWith = aiBuild
-      ? {
-          command: runFrom(aiBuild),
-          outputDir: inRoot(manifest.outputDir || 'dist'),
-          rootDir: root,
-          mode: 'command',
-        }
-      : {
-          command: runFrom('npm ci && npm run build'),
-          outputDir: inRoot(manifest.outputDir || 'dist'),
-          rootDir: root,
-          // Railpack detects the package manager, toolchain version and output
-          // directory per project; the command/outputDir are the fallback.
-          mode: BUILD_MODE_DEFAULT,
-        };
+    // Flutter web builds to static files but needs the Flutter SDK, which
+    // lives in a specialized builder image — route it there via `toolchain`,
+    // build with `flutter build web`, and collect from build/web.
+    const isFlutter = String(manifest.toolchain || '').toLowerCase() === 'flutter'
+      || /(^|[^a-z])flutter\b/i.test(manifest.buildCommand || '');
+    let staticWith;
+    if (isFlutter) {
+      const cmd = /flutter/i.test(manifest.buildCommand || '') ? manifest.buildCommand : 'flutter build web';
+      const full = /pub\s+get/.test(cmd) ? cmd : `flutter pub get && ${cmd}`;
+      staticWith = {
+        command: runFrom(full),
+        outputDir: inRoot(manifest.outputDir || 'build/web'),
+        rootDir: root,
+        mode: 'command',
+        toolchain: 'flutter',
+      };
+    } else if (aiBuild) {
+      staticWith = {
+        command: runFrom(aiBuild),
+        outputDir: inRoot(manifest.outputDir || 'dist'),
+        rootDir: root,
+        mode: 'command',
+      };
+    } else {
+      staticWith = {
+        command: runFrom('npm ci && npm run build'),
+        outputDir: inRoot(manifest.outputDir || 'dist'),
+        rootDir: root,
+        // Railpack detects the package manager, toolchain version and output
+        // directory per project; the command/outputDir are the fallback.
+        mode: BUILD_MODE_DEFAULT,
+      };
+    }
 
     switch (manifest.type) {
       case 'static':

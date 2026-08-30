@@ -55,7 +55,7 @@ job "admin-ui" {
       driver = "docker"
 
       config {
-        image = "192.168.88.171:5000/spinforge/admin-ui:zip-20260828223807"
+        image = "192.168.88.171:5000/spinforge/admin-ui:topofix2-20260830041531"
         ports = ["http"]
       }
 

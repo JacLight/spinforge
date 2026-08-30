@@ -1,0 +1,25 @@
+# Flutter builder + Android SDK.
+#
+# Extends the web-capable Flutter image with the Android command-line SDK and a
+# JDK, so `flutter build apk` / `appbundle` work too. Web + Android build on
+# Linux; iOS is the only target that can't (it needs macOS + Xcode).
+FROM 192.168.88.171:5000/spinforge/builder-flutter:flutter-20260830052624
+
+ENV ANDROID_SDK_ROOT=/opt/android-sdk \
+    JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+ENV PATH="${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin:${ANDROID_SDK_ROOT}/platform-tools:${JAVA_HOME}/bin:${PATH}"
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openjdk-17-jdk-headless \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p ${ANDROID_SDK_ROOT}/cmdline-tools \
+ && curl -fsSL -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+ && unzip -q /tmp/cmdtools.zip -d ${ANDROID_SDK_ROOT}/cmdline-tools \
+ && mv ${ANDROID_SDK_ROOT}/cmdline-tools/cmdline-tools ${ANDROID_SDK_ROOT}/cmdline-tools/latest \
+ && rm /tmp/cmdtools.zip \
+ && yes | sdkmanager --licenses > /dev/null \
+ && sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null \
+ && flutter config --enable-android \
+ && flutter precache --android \
+ && chmod -R a+rwX ${ANDROID_SDK_ROOT} ${FLUTTER_HOME} \
+ && flutter doctor

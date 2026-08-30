@@ -157,43 +157,30 @@ app.locals.pipelines = pipelines;
 app.locals.builds = builds;
 app.locals.manifests = manifests;
 
-// Friendly landing at / — returns an API index. Lets a browser hitting
-// the root see "yes this is running" instead of a 404 JSON.
-const API_INDEX = {
-  service: 'building-api',
-  version: '0.1.0',
-  description: 'SpinBuild — AI-first microhosting build farm',
-  docs: 'https://github.com/JacLight/spinforge (building/README.md)',
-  health: '/health',
-  metrics: '/metrics',
-  routes: {
-    deployments:     '/api/deployments',
-    jobs:            '/api/jobs',
-    customers:       '/api/customers/:id/policy',
-    signingProfiles: '/api/signing-profiles',
-    sessions:        '/api/sessions',
-    runners:         '/api/runners',
-    retentionRun:    '/api/admin/retention/run',
-    vaultPlatform:   '/api/vault/platform',
-    vaultCustomer:   '/api/vault/customers/:customerId/bootstrap',
-  },
-  internalRoutes: {
-    workspaces: '/_internal/workspaces/:jobId',
-    artifacts:  '/_internal/artifacts/:jobId',
-  },
-  note: 'All /api/* and /_internal/* routes require admin auth (Bearer JWT or X-API-Key).',
-};
-app.get('/', (_req, res) => res.json(API_INDEX));
+// Public landing at / — a minimal "yes, this is up" response. We deliberately
+// do NOT enumerate the internal route map here: this endpoint is reachable
+// over the public internet (build.spinforge.dev), and publishing the full API
+// surface to anonymous callers is needless attack-surface disclosure. The
+// documented, supported API lives at the docs URL below.
+app.get('/', (_req, res) => res.json({
+  service: 'spinforge-build-api',
+  status: 'ok',
+  docs: 'https://spinforge.dev/docs/api/deploy',
+}));
 
 // /health stays anonymous so Nomad/Consul checks and the load balancer
 // can probe without credentials. Everything else requires the same admin
 // token (Bearer JWT or X-API-Key) that hosting/api accepts.
 app.use('/health', healthRoute);
-// /metrics — Prometheus scrape target. Also anonymous so prometheus on
-// the same cluster can poll without managing tokens. Mirrors hosting's
-// openresty `/_metrics` surface, same prefix convention (`spinbuild_*`
-// alongside `spinforge_*`). Must be mounted BEFORE authenticateAdmin.
-app.get('/metrics', async (_req, res) => {
+// /metrics — Prometheus scrape target. Anonymous so in-cluster prometheus can
+// poll without a token, BUT internal-only: prometheus scrapes the service
+// address directly (no proxy hop), while any request arriving through the
+// public edge (build.spinforge.dev via OpenResty) carries X-Forwarded-For.
+// Reject those so internal metrics aren't exposed on the public internet.
+app.get('/metrics', async (req, res) => {
+  if (req.headers['x-forwarded-for'] || req.headers['x-forwarded-host']) {
+    return res.status(404).json({ error: 'not_found' });
+  }
   res.set('Content-Type', metrics.registry.contentType);
   res.end(await metrics.registry.metrics());
 });

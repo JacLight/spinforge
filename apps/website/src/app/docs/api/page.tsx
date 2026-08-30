@@ -5,7 +5,7 @@
  * This software is licensed under the MIT License.
  * See the LICENSE file in the root directory for details.
  */
-import { Shield, Globe, BarChart, Container, Activity, Key, ArrowRight, Plug } from "lucide-react";
+import { Shield, Globe, Container, Activity, Key, ArrowRight, Plug, Rocket } from "lucide-react";
 import Link from "next/link";
 
 export default function APIOverviewPage() {
@@ -48,6 +48,16 @@ export default function APIOverviewPage() {
 
       <h2 className="text-2xl font-bold text-gray-900 mb-4">Endpoints</h2>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 not-prose mb-8">
+        <Link href="/docs/api/deploy" className="bg-white p-6 rounded-lg border border-gray-200 hover:border-indigo-300 md:col-span-2">
+          <div className="flex items-center mb-2">
+            <Rocket className="h-5 w-5 text-indigo-600 mr-2" />
+            <h3 className="font-semibold text-gray-900 mb-0">Deploy &amp; Builds</h3>
+          </div>
+          <p className="text-sm text-gray-600 mb-0">
+            Detect, build, and deploy a repo or zip; monitor builds (poll or SSE), download artifacts,
+            roll back a version, attach domains, and delete resources — the full deploy lifecycle.
+          </p>
+        </Link>
         <Link href="/docs/api/authentication" className="bg-white p-6 rounded-lg border border-gray-200 hover:border-indigo-300">
           <div className="flex items-center mb-2">
             <Key className="h-5 w-5 text-indigo-600 mr-2" />
@@ -69,12 +79,12 @@ export default function APIOverviewPage() {
           </div>
           <p className="text-sm text-gray-600 mb-0">Start/stop/restart, readiness, logs.</p>
         </Link>
-        <Link href="/docs/api/certificates" className="bg-white p-6 rounded-lg border border-gray-200 hover:border-indigo-300">
+        <Link href="/docs/deployment/ssl" className="bg-white p-6 rounded-lg border border-gray-200 hover:border-indigo-300">
           <div className="flex items-center mb-2">
             <Shield className="h-5 w-5 text-indigo-600 mr-2" />
-            <h3 className="font-semibold text-gray-900 mb-0">Certificates</h3>
+            <h3 className="font-semibold text-gray-900 mb-0">Certificates &amp; TLS</h3>
           </div>
-          <p className="text-sm text-gray-600 mb-0">Inspect per-site TLS certificate state.</p>
+          <p className="text-sm text-gray-600 mb-0">Automatic certificate issuance and per-site TLS.</p>
         </Link>
         <Link href="/docs/api/health" className="bg-white p-6 rounded-lg border border-gray-200 hover:border-indigo-300">
           <div className="flex items-center mb-2">
@@ -82,13 +92,6 @@ export default function APIOverviewPage() {
             <h3 className="font-semibold text-gray-900 mb-0">Health</h3>
           </div>
           <p className="text-sm text-gray-600 mb-0">Platform liveness probe.</p>
-        </Link>
-        <Link href="/docs/api/metrics" className="bg-white p-6 rounded-lg border border-gray-200 hover:border-indigo-300">
-          <div className="flex items-center mb-2">
-            <BarChart className="h-5 w-5 text-indigo-600 mr-2" />
-            <h3 className="font-semibold text-gray-900 mb-0">Metrics</h3>
-          </div>
-          <p className="text-sm text-gray-600 mb-0">Request counts, readiness rollups.</p>
         </Link>
       </div>
 

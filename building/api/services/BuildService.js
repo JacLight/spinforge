@@ -811,6 +811,103 @@ class BuildService {
     return build;
   }
 
+  // ─── Deletion / cleanup ──────────────────────────────────────────────
+  // Removing a build/pipeline/app must reclaim what the build produced —
+  // otherwise workspaces, artifact dirs and registry images leak forever.
+
+  // On-disk paths a build owns: its workspace + per-stage artifact dirs +
+  // any absolute artifact paths recorded in stage outputs.
+  _buildDiskPaths(build) {
+    const paths = new Set();
+    if (build.workspace) paths.add(build.workspace);
+    const root = process.env.ARTIFACT_ROOT || '/data/artifacts';
+    for (const s of build.stages || []) {
+      paths.add(path.join(root, `${build.id}-${s.id}`));
+      const o = s.outputs || {};
+      for (const k of ['artifactPath', 'artifactZip']) {
+        if (typeof o[k] === 'string' && o[k].startsWith('/')) paths.add(o[k]);
+      }
+    }
+    return [...paths];
+  }
+
+  // Registry images a build pushed (container builds record an imageRef).
+  _buildImageRefs(build) {
+    const refs = [];
+    for (const s of build.stages || []) {
+      const r = s.outputs && s.outputs.imageRef;
+      if (typeof r === 'string' && r) refs.push(r);
+    }
+    return refs;
+  }
+
+  /**
+   * Delete just the artifacts a build produced (disk dirs + registry images),
+   * leaving the build record and its history intact.
+   */
+  async deleteBuildArtifacts(buildId) {
+    const build = await this.get(buildId);
+    if (!build) throw notFound('build_not_found');
+    const removed = { paths: [], images: [] };
+    for (const p of this._buildDiskPaths(build)) {
+      try { await fs.rm(p, { recursive: true, force: true }); removed.paths.push(p); }
+      catch (err) { this.logger.warn(`[builds] rm ${p}: ${err.message}`); }
+    }
+    const registry = require('../utils/registry');
+    for (const ref of this._buildImageRefs(build)) {
+      removed.images.push(await registry.deleteImage(ref, { logger: this.logger }));
+    }
+    await this._emitBuild(buildId, 'build.artifacts.deleted', { removed }).catch(() => {});
+    return removed;
+  }
+
+  /**
+   * Delete a build entirely: cancel it if still in-flight (reaps the Nomad
+   * job), remove its artifacts (unless keepArtifacts), then drop the record,
+   * its event/log streams and its slot in the pipeline index.
+   */
+  async deleteBuild(buildId, { keepArtifacts = false } = {}) {
+    const build = await this.get(buildId);
+    if (!build) throw notFound('build_not_found');
+    if (!BUILD_TERMINAL.has(build.status)) {
+      await this.cancel(buildId, { reason: 'deleted' }).catch((e) =>
+        this.logger.warn(`[builds] delete: cancel ${buildId} failed: ${e.message}`));
+    }
+    let artifacts = null;
+    if (!keepArtifacts) {
+      artifacts = await this.deleteBuildArtifacts(buildId).catch((e) => ({ error: e.message }));
+    }
+    const keys = [`build:${buildId}`, `build:${buildId}:events`];
+    for (const s of build.stages || []) {
+      keys.push(`build:${buildId}:stage:${s.id}:events`, `build:${buildId}:stage:${s.id}:log`);
+    }
+    await this.redis.del(keys).catch(() => {});
+    // A build is indexed in THREE zsets — drop it from all of them, or it
+    // keeps showing in lists after deletion.
+    await this.redis.zRem('builds:recent', buildId).catch(() => {});
+    if (build.pipelineId) {
+      await this.redis.zRem(`pipeline:${build.pipelineId}:builds`, buildId).catch(() => {});
+    }
+    if (build.customerId) {
+      await this.redis.zRem(`customer:${build.customerId}:builds`, buildId).catch(() => {});
+    }
+    return { ok: true, buildId, artifacts };
+  }
+
+  /**
+   * Delete every build under a pipeline (record + streams + artifacts).
+   * Used by pipeline delete (?purgeBuilds) and the app cascade.
+   */
+  async deletePipelineBuilds(pipelineId, opts = {}) {
+    const ids = await this.redis.zRange(`pipeline:${pipelineId}:builds`, 0, -1).catch(() => []);
+    const results = [];
+    for (const id of ids) {
+      results.push(await this.deleteBuild(id, opts).catch((e) => ({ buildId: id, error: e.message })));
+    }
+    await this.redis.del(`pipeline:${pipelineId}:builds`).catch(() => {});
+    return { pipelineId, count: results.length, results };
+  }
+
   // ─── Streams / events ────────────────────────────────────────────────
 
   async recentBuildEvents(id, limit = 200) {

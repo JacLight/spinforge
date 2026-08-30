@@ -15,10 +15,8 @@ import {
   Lock,
   RotateCcw,
   Rocket,
-  Terminal,
   Workflow,
 } from "lucide-react";
-import { SiteShell } from "@/components/site/Site";
 
 const CSS = `
 .sf .qs{margin:44px auto 0;max-width:640px;border-radius:16px;overflow:hidden;border:1px solid #2a231c;background:#1b1611;box-shadow:0 30px 70px -50px rgba(23,18,14,.5)}
@@ -38,7 +36,7 @@ const CATS = [
   { icon: Rocket, t: "Quickstart", d: "Install the CLI, log in, and deploy your first app in one command.", href: "/docs/quick-start" },
   { icon: GitBranch, t: "Deploy from Git", d: "Connect a repo — SpinForge detects the framework and builds it.", href: "/docs/deployment/manifest" },
   { icon: FileArchive, t: "Deploy from Zip", d: "Upload an archive of your project or built assets. Same pipeline.", href: "/docs/deployment/static-sites" },
-  { icon: Terminal, t: "CLI reference", d: "Every command, flag, and workflow for deploying from your terminal.", href: "/docs/cli" },
+  { icon: Code, t: "Deploy & Builds API", d: "Drive the full deploy lifecycle over REST — detect, build, monitor, roll back, delete.", href: "/docs/api/deploy" },
   { icon: Globe, t: "Custom domains & TLS", d: "Point a domain at your app; certificates are issued automatically.", href: "/docs/deployment/custom-domains" },
   { icon: Lock, t: "Environment & secrets", d: "Manage runtime environment variables and encrypted secrets.", href: "/docs/deployment/env-vars" },
   { icon: Workflow, t: "Build pipelines", d: "Stages, caching, and reproducible builds from Git or a zip.", href: "/docs/pipelines" },
@@ -49,7 +47,7 @@ const CATS = [
 
 export default function DocsPage() {
   return (
-    <SiteShell active="docs">
+    <>
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
 
       {/* Docs index */}
@@ -79,6 +77,6 @@ export default function DocsPage() {
           </div>
         </div>
       </section>
-    </SiteShell>
+    </>
   );
 }

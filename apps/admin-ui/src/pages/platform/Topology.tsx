@@ -27,10 +27,20 @@ const STATUS_COLOR: Record<string, string> = {
   lost:     '#ef4444',
 };
 
+// SVG <text> neither wraps nor clips, so a long jobId spills past its box.
+// Truncate to what fits the fixed-width alloc card; the full value stays
+// available via a <title> tooltip on hover.
+function fit(s: string, max: number): string {
+  if (!s) return '';
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
+
 export default function PlatformTopology() {
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // Click an alloc to pin its full (untruncated) detail below the diagram.
+  const [selected, setSelected] = useState<PlatformAllocation | null>(null);
 
   async function load() {
     setLoading(true);
@@ -165,16 +175,23 @@ export default function PlatformTopology() {
                     const by = allocStartY + (i * 40);
                     const color = STATUS_COLOR[a.clientStatus] || '#9ca3af';
                     return (
-                      <g key={a.id}>
+                      <g key={a.id} onClick={() => setSelected(a)} style={{ cursor: 'pointer' }}>
+                        <title>{a.jobId} — {a.taskGroup} · {a.shortId}</title>
+                        {/* Hard clip so no glyph width can overrun the card,
+                            leaving room for the status dot on the right. */}
+                        <clipPath id={`ac-${a.id}`}>
+                          <rect x={n.x - 90} y={by} width="158" height="32" rx="6" />
+                        </clipPath>
                         <rect
                           x={n.x - 90} y={by}
                           width="180" height="32" rx="6"
                           fill={color === '#22c55e' ? '#ecfdf5' : color === '#f59e0b' ? '#fffbeb' : '#fef2f2'}
-                          stroke={color} strokeWidth="1.5"
+                          stroke={selected?.id === a.id ? '#4f46e5' : color}
+                          strokeWidth={selected?.id === a.id ? '2.5' : '1.5'}
                         />
-                        <text x={n.x - 82} y={by + 14} fontSize="11" fontWeight="600" fill="#1f2937">{a.jobId}</text>
-                        <text x={n.x - 82} y={by + 26} fontSize="9" fill="#6b7280" fontFamily="ui-monospace, monospace">
-                          {a.taskGroup} · {a.shortId}
+                        <text x={n.x - 82} y={by + 14} fontSize="11" fontWeight="600" fill="#1f2937" clipPath={`url(#ac-${a.id})`}>{fit(a.jobId, 22)}</text>
+                        <text x={n.x - 82} y={by + 26} fontSize="9" fill="#6b7280" fontFamily="ui-monospace, monospace" clipPath={`url(#ac-${a.id})`}>
+                          {fit(`${a.taskGroup} · ${a.shortId}`, 28)}
                         </text>
                         <circle cx={n.x + 80} cy={by + 16} r="4" fill={color}>
                           {a.clientStatus === 'running' && (
@@ -204,6 +221,43 @@ export default function PlatformTopology() {
               </div>
             ))}
           </div>
+
+          {/* Selected alloc detail — full, untruncated name (click a card). */}
+          {selected && (
+            <div className="mt-4 border-t pt-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full flex-shrink-0"
+                      style={{ backgroundColor: STATUS_COLOR[selected.clientStatus] || '#9ca3af' }}
+                    />
+                    <span className="text-xs font-medium text-gray-500">
+                      {selected.clientStatus} · {selected.taskGroup} · {selected.nodeName}
+                    </span>
+                  </div>
+                  <div className="font-mono text-sm text-gray-900 break-all">{selected.jobId}</div>
+                  <div className="font-mono text-xs text-gray-400 mt-0.5">alloc {selected.shortId}</div>
+                </div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    onClick={() => navigator.clipboard?.writeText(selected.jobId)}
+                    className="px-2 py-1 text-xs border rounded hover:bg-gray-50"
+                    title="Copy job name"
+                  >
+                    Copy
+                  </button>
+                  <button
+                    onClick={() => setSelected(null)}
+                    className="px-2 py-1 text-xs border rounded hover:bg-gray-50"
+                    title="Dismiss"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -65,7 +65,7 @@ job "building-api" {
       }
 
       config {
-        image = "192.168.88.171:5000/spinforge/building-api:aidetect-20260829212243"
+        image = "192.168.88.171:5000/spinforge/building-api:protect-20260830065511"
         ports = ["http"]
       }
 
@@ -156,6 +156,9 @@ EOT
         # that still set NODE_ENV=production.
         BUILDER_IMAGE_WEB    = "192.168.88.171:5000/spinforge/builder-linux:20260812073806"
         BUILDER_IMAGE_LINUX  = "192.168.88.171:5000/spinforge/builder-linux:20260812073806"
+        # Specialized builder carrying the Flutter SDK — used when detection
+        # routes a project with toolchain "flutter" to build.static.
+        BUILDER_IMAGE_FLUTTER = "192.168.88.171:5000/spinforge/builder-flutter:flutter-20260830052624"
       }
 
       resources {

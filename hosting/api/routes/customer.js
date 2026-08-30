@@ -944,14 +944,61 @@ router.delete('/sites/:domain', async (req, res) => {
       try { fs.rmSync(staticPath, { recursive: true, force: true }); } catch (_) {}
     }
 
-    if (Array.isArray(site.aliases)) {
-      for (const a of site.aliases) {
-        if (a) await redisClient.del(`alias:${String(a).trim()}`);
-      }
+    const aliasList = Array.isArray(site.aliases) ? site.aliases.map((a) => String(a).trim()).filter(Boolean) : [];
+    for (const a of aliasList) {
+      await redisClient.del(`alias:${a}`);
     }
 
     await redisClient.del(`site:${domain}`);
     await sitesIndex.unregisterSite(domain, customerId);
+    // Belt-and-suspenders: unregisterSite has left danglers before, so drop
+    // the index memberships explicitly too.
+    await redisClient.sRem('sites:all', domain).catch(() => {});
+    await redisClient.sRem(`customer:${customerId}:sites`, domain).catch(() => {});
+
+    // Clear the app:<appId> pointer so a re-created app doesn't resolve to a
+    // deleted domain (this was leaking before — delete cleaned the site but
+    // left the pointer dangling).
+    if (site.appId) {
+      await redisClient.del(`app:${site.appId}`).catch(() => {});
+    }
+
+    // Cascade into building-api: delete the pipelines that deploy to this
+    // domain, with their builds/artifacts/images. Without this, deleting an
+    // app leaves its pipeline and every build behind. Best-effort — a failure
+    // here must not fail the site delete (the site is already gone).
+    try {
+      const buildingApi = process.env.BUILDING_API_URL || 'https://build.spinforge.dev';
+      const axios = require('axios');
+      await axios.delete(
+        `${buildingApi}/_api/customer/pipelines/by-domain/${encodeURIComponent(domain)}`,
+        {
+          headers: {
+            Authorization: req.headers.authorization || '',
+            'x-customer-id': customerId, // for admin-on-behalf resolution
+          },
+          timeout: 30000,
+          validateStatus: (s) => s < 500,
+        },
+      );
+    } catch (e) {
+      console.error('[site delete] pipeline cascade failed:', e.message);
+    }
+
+    // Remove TLS material for the domain and every alias, otherwise certs
+    // linger in KeyDB/disk for a hostname nothing serves anymore.
+    try {
+      const CertStore = require('../services/CertStore');
+      const certStore = new CertStore(redisClient);
+      for (const host of [domain, ...aliasList]) {
+        await certStore.deleteFromDisk(host).catch(() => {});
+        await certStore.evictHotCache(host).catch(() => {});
+        await certStore.deleteMetadata(host).catch(() => {});
+        await redisClient.del(`cert:backoff:${host}`).catch(() => {});
+      }
+    } catch (e) {
+      console.error('cert cleanup on delete failed:', e.message);
+    }
 
     publishEvent('site.deleted', domain, { customerId, type: site.type }, 'warn');
 

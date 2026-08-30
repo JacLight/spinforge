@@ -43,6 +43,7 @@ const KEY_FILES = [
   'Dockerfile', 'docker-compose.yml', 'Procfile',
   'requirements.txt', 'pyproject.toml', 'Pipfile',
   'go.mod', 'Cargo.toml', 'Gemfile', 'composer.json',
+  'pubspec.yaml', // Flutter / Dart
   'index.html', 'netlify.toml', 'vercel.json', 'railpack.json',
   'tsconfig.json', '.nvmrc', 'nixpacks.toml',
 ];
@@ -304,7 +305,10 @@ class AiDetectService {
       'server) from a CONTAINER app (needs a long-running process: Express/Fastify/Nest, ' +
       'Next.js/Nuxt/Remix in SSR mode, a Python/Go/Ruby server, anything with a start ' +
       'command that serves requests). When a Node project has both a build step and a ' +
-      'server entrypoint (e.g. "start":"node server.js"), it is a CONTAINER.\n'
+      'server entrypoint (e.g. "start":"node server.js"), it is a CONTAINER. ' +
+      'A Flutter/Dart project (has pubspec.yaml) targeting the web is STATIC: set ' +
+      'framework "flutter", runtime "flutter", buildCommand "flutter build web", ' +
+      'outputDir "build/web".\n'
     );
     parts.push('# File tree');
     parts.push('```');

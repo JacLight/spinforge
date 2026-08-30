@@ -33,8 +33,13 @@ const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const multer = require('multer');
+const axios = require('axios');
 const { UPLOADS_TMP } = require('../utils/constants');
 const { monitorLinks, streamBuild, streamStage } = require('../utils/buildMonitor');
+
+// Hosting API (sites/domains/certs live there). Used by the app cascade to
+// tear down hosting while building-api tears down pipelines/builds/artifacts.
+const HOSTING_API_URL = process.env.HOSTING_API_URL || 'https://api.spinforge.dev';
 
 const router = express.Router();
 
@@ -245,6 +250,11 @@ router.post('/pipelines/auto', async (req, res, next) => {
       buildCommand: detected.buildCommands ? detected.buildCommands.join(' && ') : null,
       outputDir: detected.outputDir || null,
       startCommand: detected.startCommand || null,
+      // Heavy-toolchain routing: a Flutter/Dart project builds on the
+      // specialized builder image, not the default one.
+      toolchain: /flutter|dart/i.test(
+        `${detected.framework || ''} ${detected.runtime || ''} ${(detected.buildCommands || []).join(' ')}`,
+      ) ? 'flutter' : null,
     });
     if (buildOnly) stages = stages.filter((st) => st.id === 'build').map((st) => ({ ...st, needs: [] }));
 
@@ -347,9 +357,157 @@ router.put('/pipelines/:id', async (req, res, next) => {
 router.delete('/pipelines/:id', async (req, res, next) => {
   try {
     const p = await loadOwnedPipeline(req, res); if (!p) return;
+    // ?purgeBuilds=true also removes every build under this pipeline (records,
+    // streams, artifact dirs, registry images). Default keeps build history.
+    let builds = null;
+    if (String(req.query.purgeBuilds) === 'true') {
+      builds = await req.app.locals.builds.deletePipelineBuilds(req.params.id);
+    }
     const ok = await req.app.locals.pipelines.delete(req.params.id);
     if (!ok) return res.status(404).json({ error: 'pipeline_not_found' });
-    res.json({ ok: true });
+    res.json({ ok: true, ...(builds ? { builds } : {}) });
+  } catch (err) { next(err); }
+});
+
+// ─── Product cascade delete ───────────────────────────────────────────────
+// Remove a whole product/app in one call: hosting (site + Nomad job + aliases
+// + certs + app pointer, via the hosting API) AND every pipeline that deploys
+// to it, with their builds, artifact dirs and registry images.
+//
+//   DELETE /_api/customer/apps/:appId
+//     ?keepBuilds=true   keep build records/streams (still tears down hosting
+//                        + pipelines + artifacts). Default purges everything.
+//
+// A "product" is resolved as app:<appId> → domain → the pipelines whose deploy
+// stage targets that domain. Callers may also pass { pipelineIds: [...] } in
+// the body to name pipelines explicitly (belt-and-suspenders when a pipeline
+// doesn't carry the domain in its deploy stage).
+router.delete('/apps/:appId', async (req, res, next) => {
+  try {
+    const redis = req.app.locals.redis;
+    const { appId } = req.params;
+    const keepBuilds = String(req.query.keepBuilds) === 'true';
+    const manifest = { appId, domain: null, hosting: null, pipelines: [] };
+
+    // 1. Resolve app → domain and assert ownership via the site record.
+    const domain = await redis.get(`app:${appId}`);
+    if (!domain) return res.status(404).json({ error: 'app_not_found' });
+    manifest.domain = domain;
+    const siteRaw = await redis.get(`site:${domain}`);
+    const site = siteRaw ? JSON.parse(siteRaw) : null;
+    if (site && !req.isAdmin && site.customerId !== req.customerId) {
+      // Don't reveal existence of another customer's app.
+      return res.status(404).json({ error: 'app_not_found' });
+    }
+
+    // 2. Tear down hosting via the hosting API (owns certs, static files,
+    //    Nomad site job). Pass the caller's credential straight through.
+    try {
+      const del = await axios.delete(
+        `${HOSTING_API_URL}/_api/customer/sites/${encodeURIComponent(domain)}`,
+        { headers: { Authorization: req.headers.authorization || '' }, timeout: 30_000, validateStatus: (s) => s < 500 },
+      );
+      manifest.hosting = { status: del.status, body: del.data };
+    } catch (err) {
+      manifest.hosting = { error: err.message };
+    }
+
+    // 3. Find the pipelines that deploy to this domain (+ any named explicitly)
+    //    and delete each with its builds/artifacts.
+    const explicit = Array.isArray(req.body && req.body.pipelineIds) ? req.body.pipelineIds : [];
+    const owned = await req.app.locals.pipelines.list({ customerId: req.customerId, limit: 500 });
+    const targetsDomain = (p) => (p.stages || []).some(
+      (s) => s.with && typeof s.with.domain === 'string' && s.with.domain === domain,
+    );
+    const ids = new Set([
+      ...explicit,
+      ...(owned.pipelines || owned.items || owned || []).filter(targetsDomain).map((p) => p.id),
+    ]);
+    for (const pid of ids) {
+      const entry = { pipelineId: pid };
+      if (!keepBuilds) {
+        entry.builds = await req.app.locals.builds.deletePipelineBuilds(pid).catch((e) => ({ error: e.message }));
+      }
+      entry.deleted = await req.app.locals.pipelines.delete(pid).catch(() => false);
+      manifest.pipelines.push(entry);
+    }
+
+    // 4. Clear the app pointer itself.
+    await redis.del(`app:${appId}`).catch(() => {});
+
+    res.json({ ok: true, manifest });
+  } catch (err) { next(err); }
+});
+
+// Delete an ENTIRE project by its domain name, in one call: hosting (site,
+// Nomad job, aliases, certs, pointers) AND every pipeline that deploys to it,
+// with their builds, artifact dirs and registry images. This is the
+// integration-facing "remove everything for this app" endpoint — keyed by the
+// domain, so callers don't need to know the appId or pipeline ids.
+//
+//   DELETE /_api/customer/apps/by-domain/:domain
+//     ?keepBuilds=true   keep build records for audit (still tears down the
+//                        site, pipelines and artifacts). Default removes all.
+router.delete('/apps/by-domain/:domain', async (req, res, next) => {
+  try {
+    const domain = req.params.domain;
+    const keepBuilds = String(req.query.keepBuilds) === 'true';
+    const manifest = { domain, pipelines: [], hosting: null };
+
+    // 1. Pipelines that deploy to this domain → builds/artifacts/images.
+    const owned = await req.app.locals.pipelines.list({ customerId: req.customerId, limit: 500 });
+    const targets = (owned.pipelines || owned.items || owned || []).filter((p) =>
+      (p.stages || []).some((s) => s.with && s.with.domain === domain));
+    for (const p of targets) {
+      const entry = { pipelineId: p.id };
+      if (!keepBuilds) {
+        entry.builds = await req.app.locals.builds.deletePipelineBuilds(p.id).catch((e) => ({ error: e.message }));
+      }
+      entry.deleted = await req.app.locals.pipelines.delete(p.id).catch(() => false);
+      manifest.pipelines.push(entry);
+    }
+
+    // 2. Hosting teardown via the hosting API (owns site record, Nomad job,
+    //    certs, static files). Pass the caller's credential through.
+    try {
+      const del = await axios.delete(
+        `${HOSTING_API_URL}/_api/customer/sites/${encodeURIComponent(domain)}`,
+        {
+          headers: {
+            Authorization: req.headers.authorization || '',
+            'x-customer-id': req.customerId || '',
+          },
+          timeout: 30000,
+          validateStatus: (s) => s < 500,
+        },
+      );
+      manifest.hosting = { status: del.status, body: del.data };
+    } catch (err) {
+      manifest.hosting = { error: err.message };
+    }
+
+    res.json({ ok: true, manifest });
+  } catch (err) { next(err); }
+});
+
+// Delete every pipeline that deploys to a domain, with its builds, artifact
+// dirs and registry images. Called by hosting-api when a site is deleted so
+// that removing an app cascades into pipelines/builds instead of orphaning
+// them. Idempotent — a domain with no pipelines returns an empty result.
+router.delete('/pipelines/by-domain/:domain', async (req, res, next) => {
+  try {
+    const domain = req.params.domain;
+    const owned = await req.app.locals.pipelines.list({ customerId: req.customerId, limit: 500 });
+    const list = owned.pipelines || owned.items || owned || [];
+    const targets = list.filter((p) =>
+      (p.stages || []).some((s) => s.with && s.with.domain === domain));
+    const results = [];
+    for (const p of targets) {
+      const builds = await req.app.locals.builds.deletePipelineBuilds(p.id).catch((e) => ({ error: e.message }));
+      const deleted = await req.app.locals.pipelines.delete(p.id).catch(() => false);
+      results.push({ pipelineId: p.id, builds, deleted });
+    }
+    res.json({ ok: true, domain, count: results.length, pipelines: results });
   } catch (err) { next(err); }
 });
 
@@ -426,6 +584,29 @@ router.post('/builds/:id/resume', async (req, res, next) => {
     const b = await loadOwnedBuild(req, res); if (!b) return;
     const out = await req.app.locals.builds.resume(req.params.id);
     res.json(out);
+  } catch (err) { next(err); }
+});
+
+// Delete a build entirely (record + streams + artifacts + registry images).
+// Cancels it first if still in-flight. ?keepArtifacts=true drops only the
+// record and keeps the produced files/images.
+router.delete('/builds/:id', async (req, res, next) => {
+  try {
+    const b = await loadOwnedBuild(req, res); if (!b) return;
+    const out = await req.app.locals.builds.deleteBuild(req.params.id, {
+      keepArtifacts: String(req.query.keepArtifacts) === 'true',
+    });
+    res.json(out);
+  } catch (err) { next(err); }
+});
+
+// Delete just the artifacts a build produced (disk dirs + registry images),
+// keeping the build record and its history.
+router.delete('/builds/:id/artifacts', async (req, res, next) => {
+  try {
+    const b = await loadOwnedBuild(req, res); if (!b) return;
+    const removed = await req.app.locals.builds.deleteBuildArtifacts(req.params.id);
+    res.json({ ok: true, buildId: req.params.id, removed });
   } catch (err) { next(err); }
 });
 

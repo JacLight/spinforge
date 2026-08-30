@@ -28,6 +28,18 @@ const path = require('path');
 const DEFAULT_NOMAD_ADDR = process.env.NOMAD_ADDR || 'http://127.0.0.1:4646';
 const DEFAULT_DATACENTER = process.env.NOMAD_DATACENTER || 'spinforge-dc1';
 const DEFAULT_REGISTRY = process.env.BUILDER_REGISTRY || '192.168.88.170:5000';
+
+// Builder images. The default carries node/railpack/git; specialized images
+// add a heavy toolchain that doesn't belong in every build (Flutter's SDK is
+// ~1GB). A stage picks one via inputs.toolchain (threaded from detection).
+const BUILDER_IMAGE_DEFAULT = () => `${DEFAULT_REGISTRY}/spinforge/builder-linux:latest`;
+const BUILDER_IMAGE_FLUTTER = () =>
+  process.env.BUILDER_IMAGE_FLUTTER || `${DEFAULT_REGISTRY}/spinforge/builder-flutter:latest`;
+function builderImageFor(inputs) {
+  const tc = String((inputs && inputs.toolchain) || '').toLowerCase();
+  if (tc === 'flutter' || tc === 'dart') return BUILDER_IMAGE_FLUTTER();
+  return BUILDER_IMAGE_DEFAULT();
+}
 const DATA_HOST_VOLUME = process.env.SPINFORGE_DATA_HOST_VOLUME || 'spinforge-data';
 
 // Node class customer builds are pinned to. Without this a build lands
@@ -184,7 +196,8 @@ function staticHandler({ http, log, redis }) {
     const spec = buildNomadSpec({
       buildId: build.id,
       stageId: stage.id,
-      image: `${DEFAULT_REGISTRY}/spinforge/builder-linux:latest`,
+      // Flutter (and other heavy toolchains) route to a specialized builder.
+      image: builderImageFor(inputs),
       env: {
         JOB_ID: `${build.id}-${stage.id}`,
         CUSTOMER_ID: build.customerId,
