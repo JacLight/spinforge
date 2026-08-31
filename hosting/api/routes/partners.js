@@ -41,6 +41,7 @@ const axios = require('axios');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const redisClient = require('../utils/redis');
+const { reconcileAliases } = require('../utils/aliases');
 const PartnerService = require('../services/PartnerService');
 const CustomerTokenService = require('../services/CustomerTokenService');
 const logger = require('../utils/logger');
@@ -420,6 +421,13 @@ router.post('/auth', async (req, res) => {
     expiresAt: issued.expiresAt,
     partner: { id: partner.id, name: partner.name },
     ...(siteResult ? { site: siteResult } : {}),
+    // The hostname SpinForge auto-provisions during this exchange
+    // (`<orgId>-<project>.spinforge.dev`). Surfaced explicitly so the caller
+    // can TRACK and later DELETE it — otherwise it's an untracked orphan the
+    // partner's own delete (keyed on the partner's hostnames) never removes.
+    ...(siteResult && !siteResult.error && siteResult.domain
+      ? { provisionedDomain: siteResult.domain }
+      : {}),
   });
 });
 
@@ -482,19 +490,15 @@ async function upsertPartnerSite({ customerId, input }) {
   await redisClient.set(`site:${domain}`, JSON.stringify(site));
   await sitesIndex.registerSite(domain, customerId);
 
-  // Reconcile aliases — full desired set each call, we diff.
-  const oldAliases = Array.isArray(existing?.aliases) ? existing.aliases : [];
-  const newAliases = Array.isArray(site.aliases) ? site.aliases : [];
-  const newSet = new Set(newAliases.map((a) => String(a).trim()).filter(Boolean));
-  for (const a of oldAliases) {
-    if (!newSet.has(String(a).trim())) {
-      await redisClient.del(`alias:${String(a).trim()}`);
-    }
-  }
-  for (const a of newSet) {
-    await redisClient.set(`alias:${a}`, domain);
-    autoCert.maybeAutoIssueCert({ ...site, domain: a });
-  }
+  // Reconcile aliases through the shared uniqueness-enforcing helper.
+  const events = require('../utils/events');
+  const newSet = await reconcileAliases(redisClient, {
+    domain,
+    oldAliases: Array.isArray(existing?.aliases) ? existing.aliases : [],
+    newAliases: Array.isArray(site.aliases) ? site.aliases : [],
+    onClaim: (a) => { events.publish('alias.claimed', a, { customerId, domain }, 'info'); autoCert.maybeAutoIssueCert({ ...site, domain: a }); },
+    onRelease: (a) => events.publish('alias.released', a, { customerId, domain }, 'info'),
+  });
   autoCert.maybeAutoIssueCert(site);
 
   return { created: !existing, domain, aliases: Array.from(newSet) };

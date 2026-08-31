@@ -17,6 +17,7 @@ const AdmZip = require("adm-zip");
 const tar = require("tar");
 const redisClient = require("../utils/redis");
 const sitesIndex = require("../utils/sites-index");
+const { reconcileAliases } = require("../utils/aliases");
 const { STATIC_ROOT, UPLOADS_ROOT } = require("../utils/constants");
 const { checkStaticFiles } = require("../utils/site-helpers");
 const { addRouteAuth } = require("../route-helper/auth-gateway-helper");
@@ -270,11 +271,17 @@ router.post("/", async (req, res) => {
     await redisClient.set(`site:${site.domain}`, JSON.stringify(site));
     await sitesIndex.registerSite(site.domain, site.customerId);
 
-    // Handle aliases - each alias points to the primary domain
-    if (site.aliases && site.aliases.length > 0) {
-      for (const alias of site.aliases) {
-        await redisClient.set(`alias:${alias}`, site.domain);
+    // Handle aliases — globally-unique, via the shared helper. A taken alias
+    // 409s and rolls back the just-created site.
+    try {
+      await reconcileAliases(redisClient, { domain: site.domain, newAliases: site.aliases || [] });
+    } catch (e) {
+      if (e.code === 'ALIAS_CONFLICT' || e.code === 'ALIAS_IS_PRIMARY') {
+        await redisClient.del(`site:${site.domain}`).catch(() => {});
+        await sitesIndex.unregisterSite(site.domain, site.customerId).catch(() => {});
+        return res.status(409).json({ error: e.message, alias: e.alias, ownedBy: e.ownedBy });
       }
+      throw e;
     }
 
     // Caddy-style automatic SSL: if ssl_enabled was set, fire a background
@@ -526,18 +533,19 @@ router.put("/:domain", async (req, res) => {
       }
     }
 
-    // Handle alias updates
+    // Handle alias updates — globally-unique, via the shared helper.
     if (updates.aliases !== undefined) {
-      // Clear old aliases
-      const oldAliases = JSON.parse(data).aliases || [];
-      for (const alias of oldAliases) {
-        await redisClient.del(`alias:${alias}`);
-      }
-      // Add new aliases
-      if (site.aliases && site.aliases.length > 0) {
-        for (const alias of site.aliases) {
-          await redisClient.set(`alias:${alias}`, domain);
+      try {
+        await reconcileAliases(redisClient, {
+          domain,
+          oldAliases: JSON.parse(data).aliases || [],
+          newAliases: site.aliases || [],
+        });
+      } catch (e) {
+        if (e.code === 'ALIAS_CONFLICT' || e.code === 'ALIAS_IS_PRIMARY') {
+          return res.status(409).json({ error: e.message, alias: e.alias, ownedBy: e.ownedBy });
         }
+        throw e;
       }
     }
 

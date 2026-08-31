@@ -71,12 +71,19 @@ const slotKey = (n) => `buildslot:${n}`;
 const customerActiveKey = (cid) => `customer:${cid}:builds:active`;
 
 class BuildService {
-  constructor(redis, { logger, events, pipelines, actions, handlers, nomadStop } = {}) {
+  constructor(redis, { logger, events, pipelines, actions, handlers, nomadStop, detector, repoDetect, manifests } = {}) {
     this.redis = redis;
     this.logger = logger || console;
     this.events = events || null;
     this.pipelines = pipelines;
     this.actions = actions;
+    // Build-type detection: decide static vs container from the ACTUAL code at
+    // build time, overriding whatever the caller declared. All optional and
+    // best-effort — if any are missing or detection fails, the declared stages
+    // are used unchanged (a build can never be made worse by this).
+    this.detector = detector || null;     // AiDetectService (zip → sidecar)
+    this.repoDetect = repoDetect || null; // RepoDetectService (git)
+    this.manifests = manifests || null;   // ManifestService.toStages
     // Stop a leaked stage job on cancel. Injected so tests can stub it and
     // non-nomad deployments can omit it. Signature: ({buildId, stageId}) => Promise.
     this.nomadStop = nomadStop || null;
@@ -167,6 +174,11 @@ class BuildService {
       outputs: null,
       error: null,
     }));
+
+    // Decide the build type from the actual code, overriding what the caller
+    // declared. Best-effort: any failure leaves `stages` exactly as snapshotted.
+    await this._retypeFromDetection({ stages, source, workspace, pipeline }).catch((err) =>
+      this.logger.warn(`[builds] type detection skipped: ${err.message}`));
 
     const record = {
       id,
@@ -496,6 +508,37 @@ class BuildService {
     });
   }
 
+  // Extract a human-legible failure reason from a stage's (merged) log, so the
+  // build/stage record's `error` shows what actually went wrong (a vite/npm/
+  // railpack error) instead of a generic "alloc terminated failed" message.
+  async _failureReason(buildId, stageId) {
+    const log = await this.recentStageLog(buildId, stageId, 500).catch(() => []);
+    if (!log || !log.length) return null;
+    const strip = (s) => String(s)
+      .replace(/\[[0-9;]*m/g, '')      // ANSI colour
+      .replace(/^#\d+\s+[\d.]+\s+/, '')       // buildkit "#13 1.585 " prefix
+      .replace(/^\s+/, '')
+      .trim();
+    const lines = log.map((l) => strip(l.line ?? l.message ?? '')).filter(Boolean);
+    // Strong signals first; return the LAST match (closest to the failure).
+    const patterns = [
+      /rollup failed to resolve .*/i,
+      /\[vite\]:.*/i,
+      /error during build:.*/i,
+      /module not found:.*/i,
+      /cannot find module .*/i,
+      /npm err!.*/i,
+      /error ts\d+:.*/i,
+      /\berror\b:.*/i,
+      /did not complete successfully.*exit code.*/i,
+    ];
+    for (const p of patterns) {
+      const hit = lines.filter((ln) => p.test(ln));
+      if (hit.length) return hit[hit.length - 1].slice(0, 400);
+    }
+    return null;
+  }
+
   async _runStage(buildId, stageId) {
     const buildBefore = await this.get(buildId);
     const stage = buildBefore.stages.find((s) => s.id === stageId);
@@ -573,6 +616,12 @@ class BuildService {
       }) || {};
     } catch (err) {
       errorMsg = err && err.message ? err.message : String(err);
+      // The handler's message is usually generic ("Nomad alloc … terminated
+      // failed: unknown"). The REAL reason (npm/vite/railpack output) lives in
+      // the log — surface it into the error so the failure is legible from the
+      // build record itself, not only from the raw log stream.
+      const reason = await this._failureReason(buildId, stageId).catch(() => null);
+      if (reason) errorMsg = reason;
       await this._emitStage(buildId, stageId, 'error', 'execute', errorMsg, {
         stack: err && err.stack ? err.stack.split('\n').slice(0, 5) : undefined,
       });
@@ -811,6 +860,73 @@ class BuildService {
     return build;
   }
 
+  /**
+   * Override the build's declared stage type with what the code actually is.
+   * Detects static-vs-container from the staged zip (via the AI sidecar) or the
+   * git repo (via Railpack), and if it disagrees with the declared build stage,
+   * rebuilds the build+deploy stages for the detected type — preserving the
+   * target domain/aliases. Mutates `stages` in place. Fully best-effort: on any
+   * problem it returns without touching `stages`, so a build is never worsened.
+   */
+  async _retypeFromDetection({ stages, source, workspace, pipeline }) {
+    if (!this.manifests) return;
+    const buildStage = stages.find((s) => s.id === 'build');
+    if (!buildStage) return;
+    const currentType =
+      buildStage.action === 'build.container' ? 'container'
+      : buildStage.action === 'build.node' ? 'node'
+      : buildStage.action === 'build.static' ? 'static'
+      : null;
+    if (!currentType) return;
+
+    // Detect from the real source.
+    let detected = null;
+    if (source.type === 'zip' && this.detector && this.detector.available) {
+      const zipPath = path.join(workspace, 'workspace.zip');
+      if (fsSync.existsSync(zipPath)) detected = await this.detector.classifyZip(zipPath);
+    } else if ((source.type === 'git' || source.url) && this.repoDetect) {
+      detected = await this.repoDetect.detect({
+        url: source.url, ref: source.ref, token: source.token, rootDir: source.rootDir,
+      });
+    }
+    if (!detected || detected.ok === false || !detected.type) return;
+
+    const detectedType = detected.type === 'container' ? 'container' : 'static';
+    // Already correct (or node, which we leave alone) → nothing to do.
+    if (detectedType === currentType) return;
+    if (currentType === 'node' && detectedType === 'static') return;
+
+    const deployStage = stages.find((s) => s.id === 'deploy') || stages.find((s) => (s.needs || []).includes('build'));
+    const domain = (deployStage && deployStage.with && deployStage.with.domain) || 'build-only.invalid';
+    const aliases = (deployStage && deployStage.with && deployStage.with.aliases) || [];
+    const rootDir = (buildStage.with && buildStage.with.rootDir) || '.';
+
+    const newStages = this.manifests.toStages({
+      type: detectedType,
+      domain, aliases, rootDir,
+      installCommand: detected.installCommands ? detected.installCommands.join(' && ') : null,
+      buildCommand: detected.buildCommands ? detected.buildCommands.join(' && ') : null,
+      outputDir: detected.outputDir || null,
+      startCommand: detected.startCommand || null,
+      toolchain: /flutter|dart/i.test(`${detected.framework || ''} ${detected.runtime || ''}`) ? 'flutter' : null,
+    });
+    if (!Array.isArray(newStages) || !newStages.length) return;
+
+    const keepDeploy = !!deployStage;
+    const rebuilt = newStages
+      .filter((ns) => keepDeploy || ns.id === 'build')
+      .map((ns) => ({
+        id: ns.id, name: ns.name, action: ns.action, actionVersion: null,
+        with: ns.with || {}, needs: ns.needs || [],
+        enabled: true, continueOnError: false, timeoutSec: null,
+        status: 'pending', attempt: 0, startedAt: null, completedAt: null,
+        durationMs: null, outputs: null, error: null,
+      }));
+    stages.length = 0;
+    stages.push(...rebuilt);
+    this.logger.info(`[builds] retyped ${currentType} → ${detectedType} from ${source.type} detection (domain=${domain})`);
+  }
+
   // ─── Deletion / cleanup ──────────────────────────────────────────────
   // Removing a build/pipeline/app must reclaim what the build produced —
   // otherwise workspaces, artifact dirs and registry images leak forever.
@@ -915,11 +1031,32 @@ class BuildService {
   }
 
   async recentStageEvents(buildId, stageId, limit = 200) {
-    return xrev(this.redis, `build:${buildId}:stage:${stageId}:events`, limit);
+    // The Nomad runner streams to `job:<buildId>-<stageId>:*` (its JOB_ID),
+    // while the pipeline writes `build:<id>:stage:<stageId>:*`. Merge both so
+    // the runner's own logs/events (railpack, npm, vite output — where build
+    // failures actually surface) are visible through the stage API, instead
+    // of being silently stranded in a key nothing reads.
+    return this._mergedStream(
+      [`build:${buildId}:stage:${stageId}:events`, `job:${buildId}-${stageId}:events`],
+      limit,
+    );
+  }
+
+  // Merge several stream keys chronologically by stream id, keeping the last N.
+  async _mergedStream(keys, limit) {
+    const all = [];
+    for (const k of keys) {
+      for (const row of await xrev(this.redis, k, limit)) all.push(row);
+    }
+    all.sort((a, b) => cmpStreamId(a.id, b.id));
+    return all.slice(-limit);
   }
 
   async recentStageLog(buildId, stageId, limit = 500) {
-    return xrev(this.redis, `build:${buildId}:stage:${stageId}:log`, limit);
+    return this._mergedStream(
+      [`build:${buildId}:stage:${stageId}:log`, `job:${buildId}-${stageId}:log`],
+      limit,
+    );
   }
 
   // ─── Blocking tails (for SSE live-tail) ──────────────────────────────
@@ -1073,6 +1210,14 @@ async function xrev(redis, key, limit = 200) {
     const rows = await redis.xRevRange(key, '+', '-', { COUNT: limit });
     return (rows || []).map((r) => ({ id: r.id, ...r.message })).reverse();
   } catch { return []; }
+}
+
+// Redis stream ids are "<ms>-<seq>"; compare numerically so merged streams
+// stay in true chronological order (string compare mis-sorts different widths).
+function cmpStreamId(a = '', b = '') {
+  const [am, as] = String(a).split('-').map((n) => parseInt(n, 10) || 0);
+  const [bm, bs] = String(b).split('-').map((n) => parseInt(n, 10) || 0);
+  return am - bm || as - bs;
 }
 
 function safeJson(obj) {

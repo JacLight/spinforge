@@ -65,7 +65,7 @@ job "building-api" {
       }
 
       config {
-        image = "192.168.88.171:5000/spinforge/building-api:protect-20260830065511"
+        image = "192.168.88.171:5000/spinforge/building-api:failreason-20260831001213"
         ports = ["http"]
       }
 

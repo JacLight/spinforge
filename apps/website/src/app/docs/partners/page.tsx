@@ -16,12 +16,22 @@ export default function PartnersOverviewPage() {
         <h1 className="text-3xl font-bold text-gray-900 mb-0">Partner Integrations</h1>
       </div>
 
-      <p className="text-lg text-gray-600 mb-8">
+      <p className="text-lg text-gray-600 mb-6">
         A partner is a product that wants to let its end-users host sites on SpinForge without having
         them manage SpinForge accounts directly. One API call — the auth exchange — validates your
         user&apos;s identity and returns a scoped SpinForge session, optionally upserting a site at
         the same time.
       </p>
+
+      <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-5 not-prose mb-8">
+        <h3 className="font-semibold text-indigo-900 mb-1">Building the integration? Start here.</h3>
+        <p className="text-sm text-indigo-900 mb-2">
+          The <Link href="/docs/partners/integration" className="underline font-medium">Partner integration guide</Link>{" "}
+          is the correct end-to-end pattern — token → deploy from source → watch → domains → delete —
+          plus the common mistakes to avoid (don&apos;t declare the build type, track the provisioned
+          domain, read stage errors).
+        </p>
+      </div>
 
       <h2 className="text-2xl font-bold text-gray-900 mb-4">How it fits together</h2>
       <ol className="list-decimal list-inside space-y-3 mb-8">

@@ -252,6 +252,55 @@ class AiDetectService {
     });
   }
 
+  /**
+   * Classify from a zip archive without extracting it to disk — reads the
+   * file tree and key files straight out of the zip entries. Used at build
+   * time so SpinForge can decide static-vs-container from the actual code,
+   * regardless of what type the caller declared.
+   */
+  async classifyZip(zipPath, railpack) {
+    if (!this.available) return { ok: false, error: 'ai_detect_unavailable' };
+    let entries;
+    try {
+      // eslint-disable-next-line global-require
+      const AdmZip = require('adm-zip');
+      entries = new AdmZip(zipPath).getEntries();
+    } catch (err) {
+      return { ok: false, error: 'zip_read_failed', message: err.message };
+    }
+    const snapshot = this._snapshotFromZip(entries);
+    if (!Object.keys(snapshot.files).length && !snapshot.tree.length) {
+      return { ok: false, error: 'empty_zip' };
+    }
+    return this.detectUrl
+      ? this._classifyRemote(snapshot, railpack)
+      : this.classifySnapshot(snapshot, railpack);
+  }
+
+  // Snapshot from zip entries — file tree (capped) + the smallest-path copy of
+  // each key file (root wins over nested, so a monorepo's root manifest is used).
+  _snapshotFromZip(entries) {
+    const tree = [];
+    const files = {};
+    const bestPathLen = {};
+    for (const e of entries) {
+      if (e.isDirectory) continue;
+      const p = e.entryName;
+      if (p.split('/').some((seg) => IGNORE_DIRS.has(seg))) continue;
+      if (tree.length < MAX_TREE_ENTRIES) tree.push(p);
+      const base = p.split('/').pop();
+      if (KEY_FILES.includes(base) && (bestPathLen[base] === undefined || p.length < bestPathLen[base])) {
+        try {
+          let content = e.getData().toString('utf8');
+          if (content.length > MAX_FILE_BYTES) content = content.slice(0, MAX_FILE_BYTES) + '\n… (truncated)';
+          files[base] = content;
+          bestPathLen[base] = p.length;
+        } catch { /* skip unreadable entry */ }
+      }
+    }
+    return { tree, files };
+  }
+
   // Build a compact, token-cheap picture of the project.
   _snapshot(projectDir) {
     const tree = this._tree(projectDir);

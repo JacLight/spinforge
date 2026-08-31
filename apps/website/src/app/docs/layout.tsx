@@ -5,38 +5,19 @@
  * This software is licensed under the MIT License.
  * See the LICENSE file in the root directory for details.
  *
- * Every docs page renders inside the shared forge design (SiteShell) with a
- * documentation sidebar, so the whole /docs section is one consistent, fully
- * navigable site. Legacy pages authored with Tailwind `prose` + indigo/gray
- * utilities are re-mapped to the forge tokens here (scoped to `.sf .prose` so
- * it only touches docs content). The newer full-bleed forge pages use `.wrap`
- * sections; inside the content column their page-level spacing is neutralized.
+ * Every docs page renders inside the shared forge design (SiteShell) so the
+ * whole /docs section is one consistent site. Legacy pages authored with
+ * Tailwind `prose` + indigo/gray utilities are re-mapped to the forge tokens
+ * here (scoped to `.sf .prose` so it only touches docs content, never the
+ * shared nav/footer or the newer full-bleed forge pages).
  */
 import { SiteShell } from "@/components/site/Site";
-import { DocsNav } from "@/components/site/DocsNav";
 
 const CSS = `
-.sf .docwrap{max-width:1200px;margin:0 auto;padding:0 24px;display:grid;grid-template-columns:236px minmax(0,1fr);gap:46px}
-.sf .docside{position:sticky;top:82px;align-self:start;max-height:calc(100vh - 100px);overflow-y:auto;padding:96px 4px 40px}
-.sf .docside .grp{font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.11em;color:var(--ink3);margin:20px 10px 6px;font-weight:600}
-.sf .docside a{display:block;font-size:13.5px;color:var(--ink2);padding:5px 10px;border-radius:8px;line-height:1.35;text-decoration:none}
-.sf .docside a:hover{background:rgba(23,18,14,.045);color:var(--ink)}
-.sf .docside a.on{background:rgba(242,85,29,.1);color:var(--forge2);font-weight:600}
-.sf .docmain{min-width:0;padding:96px 0 100px}
-
-/* Full-bleed forge API pages (deploy/pipelines/rollbacks): flatten their
-   page-level spacing so they sit cleanly inside the content column. */
-.sf .docmain .wrap{max-width:none;margin:0;padding-left:0;padding-right:0}
-.sf .docmain .apihero{padding-top:0}
-.sf .docmain > *:first-child .apihero,.sf .docmain .apihero:first-of-type{padding-top:0}
-.sf .docmain .apisec{margin-top:40px;padding-top:36px}
-.sf .docmain .cta{margin-top:8px}
-
-/* Prose (legacy) pages: readable column, forge typography. */
-.sf .prose{max-width:780px;margin:0;padding:0}
-.sf .prose h1{font-size:clamp(28px,3.6vw,40px);color:var(--ink);letter-spacing:-.02em;line-height:1.14;margin:0 0 16px}
-.sf .prose h2{font-size:clamp(21px,2.4vw,27px);color:var(--ink);letter-spacing:-.01em;margin:38px 0 13px}
-.sf .prose h3{font-size:18px;color:var(--ink);margin:24px 0 9px}
+.sf .prose{max-width:820px;margin:0 auto;padding:104px 24px 96px}
+.sf .prose h1{font-size:clamp(30px,4vw,44px);color:var(--ink);letter-spacing:-.02em;line-height:1.12;margin:0 0 16px}
+.sf .prose h2{font-size:clamp(22px,2.6vw,29px);color:var(--ink);letter-spacing:-.01em;margin:40px 0 14px}
+.sf .prose h3{font-size:19px;color:var(--ink);margin:26px 0 10px}
 .sf .prose h4{color:var(--ink)}
 .sf .prose p,.sf .prose li{color:var(--ink2);font-size:15.5px;line-height:1.7}
 .sf .prose a{color:var(--forge2);text-decoration:none}
@@ -62,23 +43,13 @@ const CSS = `
 .sf .prose .border-indigo-200,.sf .prose .border-blue-200{border-color:rgba(242,85,29,.24)!important}
 .sf .prose .hover\\:border-indigo-300:hover,.sf .prose .hover\\:border-indigo-400:hover{border-color:var(--forge)!important}
 .sf .prose .rounded-lg,.sf .prose .rounded-xl{border-radius:12px}
-
-@media(max-width:900px){
-  .sf .docwrap{grid-template-columns:1fr;gap:0;padding:0 18px}
-  .sf .docside{position:static;max-height:none;overflow:visible;padding:84px 0 10px;margin-bottom:6px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:2px}
-  .sf .docside .grp{width:100%;margin:8px 8px 2px}
-  .sf .docmain{padding:22px 0 80px}
-}
 `;
 
 export default function DocsLayout({ children }: { children: React.ReactNode }) {
   return (
     <SiteShell active="docs">
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
-      <div className="docwrap">
-        <DocsNav />
-        <main className="docmain">{children}</main>
-      </div>
+      {children}
     </SiteShell>
   );
 }

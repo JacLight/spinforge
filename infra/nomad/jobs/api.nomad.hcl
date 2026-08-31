@@ -64,7 +64,7 @@ job "api" {
       }
 
       config {
-        image = "192.168.88.171:5000/spinforge/api:delcascade-20260830055634"
+        image = "192.168.88.171:5000/spinforge/api:aliasfix2-20260830210604"
         ports = ["http"]
       }
 

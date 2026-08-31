@@ -16,6 +16,7 @@ const AdmZip = require('adm-zip');
 const redisClient = require('../utils/redis');
 const sitesIndex = require('../utils/sites-index');
 const { publish: publishEvent } = require('../utils/events');
+const { reconcileAliases, releaseAliases } = require('../utils/aliases');
 const { checkStaticFiles } = require('../utils/site-helpers');
 const { STATIC_ROOT, UPLOADS_ROOT } = require('../utils/constants');
 const CustomerTokenService = require('../services/CustomerTokenService');
@@ -675,20 +676,24 @@ router.post('/sites', async (req, res) => {
     await sitesIndex.registerSite(site.domain, customerId);
 
     // Aliases: every extra domain routes to the primary site's content.
-    // Each alias gets an `alias:<domain>` key pointing at the primary, and
-    // we kick off ACME for each so custom domains auto-issue certs once
-    // DNS resolves to us.
-    if (Array.isArray(site.aliases) && site.aliases.length > 0) {
-      for (const alias of site.aliases) {
-        if (typeof alias === 'string' && alias.trim()) {
-          await redisClient.set(`alias:${alias.trim()}`, site.domain);
-          if (site.ssl_enabled) {
-            require('../utils/auto-cert').maybeAutoIssueCert({
-              ...site, domain: alias.trim(),
-            });
-          }
-        }
+    // Enforced globally-unique via the shared helper; a taken alias 409s and
+    // rolls back the just-created site so we never leave a half-made app.
+    try {
+      await reconcileAliases(redisClient, {
+        domain: site.domain,
+        newAliases: Array.isArray(site.aliases) ? site.aliases : [],
+        onClaim: async (a) => {
+          if (site.ssl_enabled) require('../utils/auto-cert').maybeAutoIssueCert({ ...site, domain: a });
+        },
+      });
+    } catch (e) {
+      if (e.code === 'ALIAS_CONFLICT' || e.code === 'ALIAS_IS_PRIMARY') {
+        await redisClient.del(`site:${site.domain}`).catch(() => {});
+        await redisClient.del(`app:${site.appId}`).catch(() => {});
+        await sitesIndex.unregisterSite(site.domain, customerId).catch(() => {});
+        return res.status(409).json({ error: e.message, alias: e.alias, ownedBy: e.ownedBy });
       }
+      throw e;
     }
 
     // Non-blocking ACME issuance — the renewal scheduler will retry if DNS
@@ -819,13 +824,15 @@ router.post('/sites/:domain/rename', async (req, res) => {
     await redisClient.set(`app:${appId}`, newDomain);
     await sitesIndex.registerSite(newDomain, customerId);
 
-    // Re-point aliases at the new primary.
-    if (Array.isArray(site.aliases)) {
-      for (const a of site.aliases) {
-        const alias = String(a || '').trim();
-        if (alias) await redisClient.set(`alias:${alias}`, newDomain);
-      }
-    }
+    // Re-point aliases at the new primary — through the shared helper. The
+    // aliases currently belong to the OLD domain, so `ownedBy: [domain]` lets
+    // us move our own aliases without tripping the uniqueness guard.
+    await reconcileAliases(redisClient, {
+      domain: newDomain,
+      ownedBy: [domain],
+      newAliases: Array.isArray(site.aliases) ? site.aliases : [],
+      onClaim: (a) => publishEvent('alias.claimed', a, { customerId, domain: newDomain }, 'info'),
+    });
 
     // Retire the old domain last, so a failure above never leaves the app
     // unreachable on both names.
@@ -887,28 +894,32 @@ router.put('/sites/:domain', async (req, res) => {
       }
     }
 
-    await redisClient.set(`site:${domain}`, JSON.stringify(updated));
-    await sitesIndex.registerSite(domain, customerId);
-
-    // Diff alias list and reconcile alias:* keys. Caller sends the full
-    // desired set of aliases each time (idempotent); we add new ones and
-    // remove any that were dropped.
+    // Reconcile aliases FIRST — a conflict must 409 BEFORE we persist the site
+    // record, otherwise a rejected alias still gets written into the site's
+    // `aliases` array (two sites then both list the same hostname).
     if (updates.aliases !== undefined) {
-      const oldAliases = Array.isArray(site.aliases) ? site.aliases : [];
-      const newAliases = Array.isArray(updated.aliases) ? updated.aliases : [];
-      const newSet = new Set(newAliases.map((a) => String(a).trim()).filter(Boolean));
-      for (const a of oldAliases) {
-        if (!newSet.has(String(a).trim())) {
-          await redisClient.del(`alias:${String(a).trim()}`);
+      try {
+        await reconcileAliases(redisClient, {
+          domain,
+          oldAliases: Array.isArray(site.aliases) ? site.aliases : [],
+          newAliases: Array.isArray(updated.aliases) ? updated.aliases : [],
+          onClaim: async (a) => {
+            publishEvent('alias.claimed', a, { customerId, domain }, 'info');
+            if (updated.ssl_enabled) require('../utils/auto-cert').maybeAutoIssueCert({ ...updated, domain: a });
+          },
+          onRelease: (a) => publishEvent('alias.released', a, { customerId, domain }, 'info'),
+        });
+      } catch (e) {
+        if (e.code === 'ALIAS_CONFLICT' || e.code === 'ALIAS_IS_PRIMARY') {
+          if (e.code === 'ALIAS_CONFLICT') publishEvent('alias.conflict', e.alias, { customerId, domain, ownedBy: e.ownedBy }, 'warn');
+          return res.status(409).json({ error: e.message, alias: e.alias, ownedBy: e.ownedBy });
         }
-      }
-      for (const a of newSet) {
-        await redisClient.set(`alias:${a}`, domain);
-        if (updated.ssl_enabled) {
-          require('../utils/auto-cert').maybeAutoIssueCert({ ...updated, domain: a });
-        }
+        throw e;
       }
     }
+
+    await redisClient.set(`site:${domain}`, JSON.stringify(updated));
+    await sitesIndex.registerSite(domain, customerId);
 
     require('../utils/auto-cert').maybeAutoIssueCert(updated);
 
@@ -944,10 +955,13 @@ router.delete('/sites/:domain', async (req, res) => {
       try { fs.rmSync(staticPath, { recursive: true, force: true }); } catch (_) {}
     }
 
+    // An alias belongs to exactly one site (enforced on every write path), so
+    // a site's aliases are unconditionally ours to release.
     const aliasList = Array.isArray(site.aliases) ? site.aliases.map((a) => String(a).trim()).filter(Boolean) : [];
-    for (const a of aliasList) {
-      await redisClient.del(`alias:${a}`);
-    }
+    await releaseAliases(redisClient, {
+      domain, aliases: aliasList,
+      onRelease: (a) => publishEvent('alias.released', a, { customerId, domain, reason: 'site_deleted' }, 'info'),
+    });
 
     await redisClient.del(`site:${domain}`);
     await sitesIndex.unregisterSite(domain, customerId);

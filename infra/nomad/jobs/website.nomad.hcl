@@ -53,7 +53,7 @@ job "website" {
       driver = "docker"
 
       config {
-        image = "192.168.88.171:5000/spinforge/website:docsnav-20260830075442"
+        image = "192.168.88.171:5000/spinforge/website:pguide-20260831002213"
         ports = ["http"]
       }
 

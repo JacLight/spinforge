@@ -18,6 +18,7 @@ const PipelineService = require('./services/PipelineService');
 const BuildService = require('./services/BuildService');
 const ManifestService = require('./services/ManifestService');
 const RepoDetectService = require('./services/RepoDetectService');
+const AiDetectService = require('./services/AiDetectService');
 const actionCatalog = require('./services/actions/catalog');
 const inprocHandlers = require('./services/handlers/inproc');
 const nomadHandlers = require('./services/handlers/nomad');
@@ -156,6 +157,15 @@ app.locals.actions = actions;
 app.locals.pipelines = pipelines;
 app.locals.builds = builds;
 app.locals.manifests = manifests;
+
+// Wire build-type detection into BuildService (which was constructed before
+// these existed). At build time it detects static-vs-container from the actual
+// code — zip via the AI sidecar (SPINFORGE_DETECT_URL), git via Railpack — and
+// overrides whatever type the caller declared. Best-effort; no-ops if the
+// detector is unavailable.
+builds.detector = new AiDetectService({ logger });
+builds.repoDetect = app.locals.repoDetect;
+builds.manifests = manifests;
 
 // Public landing at / — a minimal "yes, this is up" response. We deliberately
 // do NOT enumerate the internal route map here: this endpoint is reachable
