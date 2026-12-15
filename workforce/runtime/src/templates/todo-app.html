@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Todo App</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+<script src="/api/vs-selector.js" defer></script>
+</head>
+<body class="bg-gray-100 min-h-screen">
+  <div id="app" class="max-w-lg mx-auto pt-16 px-4">
+    <header id="app-header" class="text-center mb-8">
+      <h1 id="app-title" class="text-4xl font-bold text-gray-900 mb-2">✅ Todos</h1>
+      <p id="app-subtitle" class="text-gray-500">Stay organized, get things done</p>
+    </header>
+
+    <div id="add-form" class="flex gap-2 mb-6">
+      <input id="todo-input" type="text" placeholder="What needs to be done?" class="flex-1 px-4 py-3 bg-white rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm" />
+      <button id="add-btn" onclick="addTodo()" class="px-6 py-3 bg-indigo-600 text-white rounded-xl font-medium text-sm hover:bg-indigo-700 transition">Add</button>
+    </div>
+
+    <div id="filters" class="flex gap-2 mb-4">
+      <button id="filter-all" onclick="setFilter('all')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-900 text-white">All</button>
+      <button id="filter-active" onclick="setFilter('active')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-gray-600 border border-gray-200">Active</button>
+      <button id="filter-done" onclick="setFilter('done')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-gray-600 border border-gray-200">Completed</button>
+      <span id="todo-count" class="ml-auto text-xs text-gray-400 self-center">3 items</span>
+    </div>
+
+    <ul id="todo-list" class="space-y-2">
+      <li id="todo-1" class="flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-200">
+        <input type="checkbox" class="w-5 h-5 rounded-full border-2 border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+        <span class="flex-1 text-sm text-gray-900">Build the landing page</span>
+        <button class="text-gray-300 hover:text-red-400 text-lg">×</button>
+      </li>
+      <li id="todo-2" class="flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-200">
+        <input type="checkbox" checked class="w-5 h-5 rounded-full border-2 border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+        <span class="flex-1 text-sm text-gray-400 line-through">Set up the project</span>
+        <button class="text-gray-300 hover:text-red-400 text-lg">×</button>
+      </li>
+      <li id="todo-3" class="flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-200">
+        <input type="checkbox" class="w-5 h-5 rounded-full border-2 border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+        <span class="flex-1 text-sm text-gray-900">Write documentation</span>
+        <button class="text-gray-300 hover:text-red-400 text-lg">×</button>
+      </li>
+    </ul>
+  </div>
+
+  <script>
+    // Simple reactive todo app
+    let todos = [
+      { id: 1, text: 'Build the landing page', done: false },
+      { id: 2, text: 'Set up the project', done: true },
+      { id: 3, text: 'Write documentation', done: false },
+    ];
+    let filter = 'all';
+    let nextId = 4;
+
+    function addTodo() {
+      const input = document.getElementById('todo-input');
+      const text = input.value.trim();
+      if (!text) return;
+      todos.push({ id: nextId++, text, done: false });
+      input.value = '';
+      render();
+    }
+
+    function toggleTodo(id) {
+      const t = todos.find(t => t.id === id);
+      if (t) t.done = !t.done;
+      render();
+    }
+
+    function removeTodo(id) {
+      todos = todos.filter(t => t.id !== id);
+      render();
+    }
+
+    function setFilter(f) {
+      filter = f;
+      render();
+    }
+
+    function render() {
+      const filtered = filter === 'all' ? todos : filter === 'active' ? todos.filter(t => !t.done) : todos.filter(t => t.done);
+      const list = document.getElementById('todo-list');
+      list.innerHTML = filtered.map(t => `
+        <li id="todo-${t.id}" class="flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-200">
+          <input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTodo(${t.id})" class="w-5 h-5 rounded-full border-2 border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+          <span class="flex-1 text-sm ${t.done ? 'text-gray-400 line-through' : 'text-gray-900'}">${t.text}</span>
+          <button onclick="removeTodo(${t.id})" class="text-gray-300 hover:text-red-400 text-lg">×</button>
+        </li>
+      `).join('');
+      document.getElementById('todo-count').textContent = `${todos.filter(t=>!t.done).length} items left`;
+      ['all','active','done'].forEach(f => {
+        const btn = document.getElementById('filter-'+f);
+        if(f===filter){btn.className='px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-900 text-white';}
+        else{btn.className='px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-gray-600 border border-gray-200';}
+      });
+    }
+
+    document.getElementById('todo-input').addEventListener('keydown', e => { if(e.key==='Enter') addTodo(); });
+  </script>
+</body>
+</html>

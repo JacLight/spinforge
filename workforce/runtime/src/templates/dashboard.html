@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Analytics Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+<script src="/api/vs-selector.js" defer></script>
+</head>
+<body class="bg-gray-950 text-white">
+  <div id="app-layout" class="flex h-screen">
+    <aside id="sidebar" class="w-60 bg-gray-900 border-r border-gray-800 p-4 flex flex-col">
+      <div id="sidebar-logo" class="text-lg font-bold text-white mb-8 px-2">📊 Metrics</div>
+      <nav id="sidebar-nav" class="flex flex-col gap-1 flex-1">
+        <a id="nav-dashboard" href="#" class="flex items-center gap-3 px-3 py-2 rounded-lg bg-gray-800 text-white text-sm">
+          <span>📈</span> Dashboard
+        </a>
+        <a id="nav-analytics" href="#" class="flex items-center gap-3 px-3 py-2 rounded-lg text-gray-400 hover:bg-gray-800 hover:text-white text-sm">
+          <span>📊</span> Analytics
+        </a>
+        <a id="nav-reports" href="#" class="flex items-center gap-3 px-3 py-2 rounded-lg text-gray-400 hover:bg-gray-800 hover:text-white text-sm">
+          <span>📋</span> Reports
+        </a>
+        <a id="nav-users" href="#" class="flex items-center gap-3 px-3 py-2 rounded-lg text-gray-400 hover:bg-gray-800 hover:text-white text-sm">
+          <span>👥</span> Users
+        </a>
+        <a id="nav-settings" href="#" class="flex items-center gap-3 px-3 py-2 rounded-lg text-gray-400 hover:bg-gray-800 hover:text-white text-sm">
+          <span>⚙️</span> Settings
+        </a>
+      </nav>
+      <div id="sidebar-user" class="px-3 py-2 flex items-center gap-3 border-t border-gray-800 pt-4">
+        <div class="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center text-sm font-medium">JD</div>
+        <div><div class="text-sm font-medium">John Doe</div><div class="text-xs text-gray-500">Admin</div></div>
+      </div>
+    </aside>
+
+    <main id="main-content" class="flex-1 overflow-auto">
+      <header id="topbar" class="h-14 border-b border-gray-800 px-6 flex items-center justify-between">
+        <h1 id="page-title" class="text-lg font-semibold">Dashboard</h1>
+        <div id="topbar-actions" class="flex items-center gap-3">
+          <span class="text-sm text-gray-400">Last updated: just now</span>
+          <button id="topbar-refresh" class="px-3 py-1.5 bg-gray-800 text-sm rounded-lg hover:bg-gray-700">Refresh</button>
+        </div>
+      </header>
+
+      <div id="dashboard-content" class="p-6">
+        <div id="stats-grid" class="grid grid-cols-4 gap-4 mb-6">
+          <div id="stat-revenue" class="p-4 bg-gray-900 rounded-xl border border-gray-800">
+            <p class="text-sm text-gray-400 mb-1">Revenue</p>
+            <p class="text-2xl font-bold">$45,231</p>
+            <p class="text-xs text-emerald-400 mt-1">↑ 12.5% from last month</p>
+          </div>
+          <div id="stat-users" class="p-4 bg-gray-900 rounded-xl border border-gray-800">
+            <p class="text-sm text-gray-400 mb-1">Users</p>
+            <p class="text-2xl font-bold">2,350</p>
+            <p class="text-xs text-emerald-400 mt-1">↑ 8.2% from last month</p>
+          </div>
+          <div id="stat-orders" class="p-4 bg-gray-900 rounded-xl border border-gray-800">
+            <p class="text-sm text-gray-400 mb-1">Orders</p>
+            <p class="text-2xl font-bold">1,247</p>
+            <p class="text-xs text-red-400 mt-1">↓ 3.1% from last month</p>
+          </div>
+          <div id="stat-conversion" class="p-4 bg-gray-900 rounded-xl border border-gray-800">
+            <p class="text-sm text-gray-400 mb-1">Conversion</p>
+            <p class="text-2xl font-bold">3.2%</p>
+            <p class="text-xs text-emerald-400 mt-1">↑ 0.4% from last month</p>
+          </div>
+        </div>
+
+        <div id="charts-row" class="grid grid-cols-2 gap-4 mb-6">
+          <div id="chart-main" class="p-6 bg-gray-900 rounded-xl border border-gray-800">
+            <h3 class="text-sm font-semibold mb-4">Revenue Over Time</h3>
+            <div class="h-48 flex items-end gap-2">
+              <div class="flex-1 bg-indigo-600/20 rounded-t" style="height:60%"></div>
+              <div class="flex-1 bg-indigo-600/20 rounded-t" style="height:45%"></div>
+              <div class="flex-1 bg-indigo-600/20 rounded-t" style="height:70%"></div>
+              <div class="flex-1 bg-indigo-600/20 rounded-t" style="height:55%"></div>
+              <div class="flex-1 bg-indigo-600/20 rounded-t" style="height:80%"></div>
+              <div class="flex-1 bg-indigo-600/20 rounded-t" style="height:65%"></div>
+              <div class="flex-1 bg-indigo-600 rounded-t" style="height:90%"></div>
+            </div>
+            <div class="flex justify-between mt-2 text-xs text-gray-500">
+              <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+            </div>
+          </div>
+          <div id="chart-breakdown" class="p-6 bg-gray-900 rounded-xl border border-gray-800">
+            <h3 class="text-sm font-semibold mb-4">Traffic Sources</h3>
+            <div class="space-y-3">
+              <div><div class="flex justify-between text-sm mb-1"><span class="text-gray-400">Direct</span><span>42%</span></div><div class="h-2 bg-gray-800 rounded-full"><div class="h-2 bg-indigo-500 rounded-full" style="width:42%"></div></div></div>
+              <div><div class="flex justify-between text-sm mb-1"><span class="text-gray-400">Organic</span><span>28%</span></div><div class="h-2 bg-gray-800 rounded-full"><div class="h-2 bg-emerald-500 rounded-full" style="width:28%"></div></div></div>
+              <div><div class="flex justify-between text-sm mb-1"><span class="text-gray-400">Social</span><span>18%</span></div><div class="h-2 bg-gray-800 rounded-full"><div class="h-2 bg-amber-500 rounded-full" style="width:18%"></div></div></div>
+              <div><div class="flex justify-between text-sm mb-1"><span class="text-gray-400">Referral</span><span>12%</span></div><div class="h-2 bg-gray-800 rounded-full"><div class="h-2 bg-rose-500 rounded-full" style="width:12%"></div></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="recent-orders" class="p-6 bg-gray-900 rounded-xl border border-gray-800">
+          <h3 class="text-sm font-semibold mb-4">Recent Orders</h3>
+          <table id="orders-table" class="w-full text-sm">
+            <thead><tr class="text-gray-400 border-b border-gray-800"><th class="text-left py-2">Order</th><th class="text-left py-2">Customer</th><th class="text-left py-2">Status</th><th class="text-right py-2">Amount</th></tr></thead>
+            <tbody>
+              <tr id="order-1" class="border-b border-gray-800/50"><td class="py-3">#3210</td><td>Sarah Connor</td><td><span class="px-2 py-0.5 bg-emerald-500/20 text-emerald-400 rounded-full text-xs">Completed</span></td><td class="text-right">$250.00</td></tr>
+              <tr id="order-2" class="border-b border-gray-800/50"><td class="py-3">#3209</td><td>John Smith</td><td><span class="px-2 py-0.5 bg-amber-500/20 text-amber-400 rounded-full text-xs">Processing</span></td><td class="text-right">$125.00</td></tr>
+              <tr id="order-3"><td class="py-3">#3208</td><td>Emily Chen</td><td><span class="px-2 py-0.5 bg-emerald-500/20 text-emerald-400 rounded-full text-xs">Completed</span></td><td class="text-right">$430.00</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

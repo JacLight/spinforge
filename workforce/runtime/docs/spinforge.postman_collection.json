@@ -1,0 +1,618 @@
+{
+  "info": {
+    "name": "SpinForge \u2014 customer API",
+    "description": "Per-customer SpinForge API, as AppMint/vibe-studio drives it.\n\nSETUP\n1. Variables tab: set appmintEmail, appmintPassword, and partnerKey\n   (partnerKey = SPINFORGE_PARTNER_KEY in session-manager/.env).\n2. Run '0. Sign in to AppMint'  -> stores appmintJwt.\n3. Run '1. Partner auth'        -> stores sfcToken.\n4. Everything else works. sfcToken lasts 3600s; re-run step 1 when it expires\n   (the AppMint JWT lives longer, so step 0 is usually once per session).\n\nRequest-specific variables (buildId, pipelineId, appId) start empty \u2014 fill them\nfrom the List responses.\n\nTHREE HOSTS\n  appengine.appmint.io  user identity \u2014 this is where the user token comes from\n  api.spinforge.dev     sites, domains, readiness\n  build.spinforge.dev   pipelines, builds, artifacts, apps\nThe two SpinForge hosts share one token. Calling the wrong one returns 404, not 401,\nso it looks like the resource is missing rather than misaddressed.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Sign in to AppMint -> user JWT",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "orgid",
+            "value": "{{orgId}}"
+          }
+        ],
+        "url": {
+          "raw": "https://appengine.appmint.io/profile/user/signin",
+          "protocol": "https",
+          "host": [
+            "appengine",
+            "appmint",
+            "io"
+          ],
+          "path": [
+            "profile",
+            "user",
+            "signin"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{appmintEmail}}\",\n  \"password\": \"{{appmintPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "Where the user token comes from. This is AppMint's own login \u2014 SpinForge is not involved yet.\n\nSet appmintEmail and appmintPassword on the Variables tab. The test script stores the returned JWT into appmintJwt, which step 1 then exchanges for a SpinForge customer token.\n\nThe orgid header decides which org the token is issued for; it must match the orgId used in step 1.\n\nIf the account has 2FA the response is a challenge ({requiresTwoFactor, challengeToken}) and no token \u2014 finish that in the app and use the resulting session token instead."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "if (body.token) {",
+              "  pm.collectionVariables.set('appmintJwt', body.token);",
+              "  console.log('appmintJwt stored for', body.user && body.user.email);",
+              "} else if (body.requiresTwoFactor) {",
+              "  console.error('2FA challenge \u2014 finish sign-in in the app and paste the session token into appmintJwt');",
+              "} else {",
+              "  console.error('signin failed', body);",
+              "}",
+              "pm.test('got a user token', () => pm.expect(body.token).to.be.a('string'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Partner auth -> sfc_ token",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Partner-Key",
+            "value": "{{partnerKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "https://api.spinforge.dev/_partners/auth",
+          "protocol": "https",
+          "host": [
+            "api",
+            "spinforge",
+            "dev"
+          ],
+          "path": [
+            "_partners",
+            "auth"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{appmintJwt}}\",\n  \"projectName\": \"{{projectName}}\",\n  \"headers\": {\n    \"orgid\": \"{{orgId}}\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "Run this first. Its test script stores the sfc_ token into the sfcToken variable, so every other request is authorized automatically.\n\nappmintJwt is filled in by step 0. The only thing you must set by hand is partnerKey = SPINFORGE_PARTNER_KEY from session-manager/.env.\n\nIt starts with sfpk_. Do NOT use the partner id prt_17f3102d4d8eb211 shown in the admin UI \u2014 that is a public identifier, and sending it here returns 401 'Invalid or expired token'.\n\nprojectName must be the real dev env name. A 'preview-' prefix makes AppMint's validation URL 404 and the auth comes back 403 'Partner did not allow this customer'."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "if (body.token) {",
+              "  pm.collectionVariables.set('sfcToken', body.token);",
+              "  pm.collectionVariables.set('customerId', body.customerId || '');",
+              "  console.log('sfcToken stored, expires', body.expiresAt);",
+              "} else {",
+              "  console.error('no token in response', body);",
+              "}",
+              "pm.test('got a customer token', () => pm.expect(body.token).to.be.a('string'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Hosting \u2014 api.spinforge.dev",
+      "item": [
+        {
+          "name": "List sites",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              }
+            ],
+            "url": {
+              "raw": "https://api.spinforge.dev/_api/customer/sites",
+              "protocol": "https",
+              "host": [
+                "api",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "sites"
+              ]
+            },
+            "description": "Every site this customer owns. The site record carries the appId the cascade delete needs."
+          }
+        },
+        {
+          "name": "Get site",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              }
+            ],
+            "url": {
+              "raw": "https://api.spinforge.dev/_api/customer/sites/{{liveDomain}}",
+              "protocol": "https",
+              "host": [
+                "api",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "sites",
+                "{{liveDomain}}"
+              ]
+            },
+            "description": "One site: its aliases and the image/artifact it is currently running."
+          }
+        },
+        {
+          "name": "Site readiness",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              }
+            ],
+            "url": {
+              "raw": "https://api.spinforge.dev/_api/customer/sites/{{liveDomain}}/readiness",
+              "protocol": "https",
+              "host": [
+                "api",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "sites",
+                "{{liveDomain}}",
+                "readiness"
+              ]
+            },
+            "description": "Reports not_deployed for container sites already serving 200 \u2014 check the site itself before trusting this."
+          }
+        },
+        {
+          "name": "Set site domains",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://api.spinforge.dev/_api/customer/sites/{{liveDomain}}",
+              "protocol": "https",
+              "host": [
+                "api",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "sites",
+                "{{liveDomain}}"
+              ]
+            },
+            "description": "Replaces the whole alias set. Send every domain you want kept \u2014 anything omitted is detached.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"aliases\": [\n    \"example.com\",\n    \"www.example.com\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete site",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              }
+            ],
+            "url": {
+              "raw": "https://api.spinforge.dev/_api/customer/sites/{{liveDomain}}",
+              "protocol": "https",
+              "host": [
+                "api",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "sites",
+                "{{liveDomain}}"
+              ]
+            },
+            "description": "Removes the site only. Pipelines, builds and artifacts survive \u2014 use the cascade app delete for those."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Build plane \u2014 build.spinforge.dev",
+      "item": [
+        {
+          "name": "List pipelines",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              }
+            ],
+            "url": {
+              "raw": "https://build.spinforge.dev/_api/customer/pipelines",
+              "protocol": "https",
+              "host": [
+                "build",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "pipelines"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List builds",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              }
+            ],
+            "url": {
+              "raw": "https://build.spinforge.dev/_api/customer/builds?limit=50",
+              "protocol": "https",
+              "host": [
+                "build",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "builds"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get build",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              }
+            ],
+            "url": {
+              "raw": "https://build.spinforge.dev/_api/customer/builds/{{buildId}}",
+              "protocol": "https",
+              "host": [
+                "build",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "builds",
+                "{{buildId}}"
+              ]
+            },
+            "description": "Stage list with per-stage status, error and outputs. artifactPath / imageRef / apkPath live in the outputs."
+          }
+        },
+        {
+          "name": "Build events (log)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              }
+            ],
+            "url": {
+              "raw": "https://build.spinforge.dev/_api/customer/builds/{{buildId}}/events?limit=200",
+              "protocol": "https",
+              "host": [
+                "build",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "builds",
+                "{{buildId}}",
+                "events"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "200"
+                }
+              ]
+            },
+            "description": "Events are {id, type, ts, context}. There is no 'message' field \u2014 the detail is inside context."
+          }
+        },
+        {
+          "name": "Download artifact",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              }
+            ],
+            "url": {
+              "raw": "https://build.spinforge.dev/_api/customer/builds/{{buildId}}/artifacts/{{stageId}}/{{outputKey}}",
+              "protocol": "https",
+              "host": [
+                "build",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "builds",
+                "{{buildId}}",
+                "artifacts",
+                "{{stageId}}",
+                "{{outputKey}}"
+              ]
+            },
+            "description": "stageId / outputKey come from the build's stage outputs:\n  static site  ->  deploy / artifactPath\n  container    ->  build / imageRef\n  android      ->  build / apkPath  (or aab)\n  ios          ->  build / ipaPath"
+          }
+        },
+        {
+          "name": "Redeploy artifact (rollback / go live)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://build.spinforge.dev/_api/customer/builds/{{buildId}}/stages/deploy/retry",
+              "protocol": "https",
+              "host": [
+                "build",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "builds",
+                "{{buildId}}",
+                "stages",
+                "deploy",
+                "retry"
+              ]
+            },
+            "description": "Redeploys the artifact that build already produced \u2014 nothing is rebuilt.\n\nThe stage re-runs with its ORIGINAL inputs unless overridden, so domain must be passed explicitly. Without it, promoting a preview build redeploys to preview and reports success.\n\nDo not add 'aliases' here: deploy.container is additionalProperties:false and rejects it, failing the whole pipeline. Attach domains with 'Set site domains' instead.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"with\": {\n    \"domain\": \"{{liveDomain}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete pipeline (+ builds)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              }
+            ],
+            "url": {
+              "raw": "https://build.spinforge.dev/_api/customer/pipelines/{{pipelineId}}?purgeBuilds=true",
+              "protocol": "https",
+              "host": [
+                "build",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "pipelines",
+                "{{pipelineId}}"
+              ],
+              "query": [
+                {
+                  "key": "purgeBuilds",
+                  "value": "true"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete app (cascade)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sfcToken}}"
+              }
+            ],
+            "url": {
+              "raw": "https://build.spinforge.dev/_api/customer/apps/{{appId}}",
+              "protocol": "https",
+              "host": [
+                "build",
+                "spinforge",
+                "dev"
+              ],
+              "path": [
+                "_api",
+                "customer",
+                "apps",
+                "{{appId}}"
+              ]
+            },
+            "description": "Removes the app with its pipelines, builds, artifacts and site. Add ?keepBuilds=true to retain history."
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "appmintPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "appmintEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "partnerKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "appmintJwt",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "sfcToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "customerId",
+      "value": ""
+    },
+    {
+      "key": "orgId",
+      "value": "localhost"
+    },
+    {
+      "key": "projectName",
+      "value": "fnforge"
+    },
+    {
+      "key": "liveDomain",
+      "value": "fnforge-localhost-appmint.spinforge.dev"
+    },
+    {
+      "key": "previewDomain",
+      "value": "preview-fnforge-localhost-appmint.spinforge.dev"
+    },
+    {
+      "key": "buildId",
+      "value": ""
+    },
+    {
+      "key": "pipelineId",
+      "value": ""
+    },
+    {
+      "key": "appId",
+      "value": ""
+    },
+    {
+      "key": "stageId",
+      "value": "deploy"
+    },
+    {
+      "key": "outputKey",
+      "value": "artifactPath"
+    }
+  ]
+}

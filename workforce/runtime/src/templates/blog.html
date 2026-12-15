@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Minimal Blog</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+<script src="/api/vs-selector.js" defer></script>
+</head>
+<body class="bg-white text-gray-900 antialiased">
+  <nav id="navbar" class="max-w-2xl mx-auto px-6 py-8 flex items-center justify-between">
+    <div id="nav-logo" class="text-lg font-bold">✍️ Journal</div>
+    <div id="nav-links" class="flex items-center gap-6 text-sm text-gray-500">
+      <a href="#" class="hover:text-gray-900">Writing</a>
+      <a href="#" class="hover:text-gray-900">About</a>
+      <a href="#" class="hover:text-gray-900">Subscribe</a>
+    </div>
+  </nav>
+
+  <main id="blog-content" class="max-w-2xl mx-auto px-6 pb-20">
+    <article id="post-1" class="py-8 border-b border-gray-100">
+      <time id="post-1-date" class="text-sm text-gray-400">March 15, 2026</time>
+      <h2 id="post-1-title" class="text-2xl font-semibold mt-2 mb-3 hover:text-indigo-600 cursor-pointer">The Art of Simplicity in Design</h2>
+      <p id="post-1-excerpt" class="text-gray-600 leading-relaxed">Less is more. In a world overflowing with information, the most powerful designs are those that strip away the unnecessary and focus on what truly matters...</p>
+      <a id="post-1-link" href="#" class="inline-block mt-3 text-sm text-indigo-600 font-medium hover:text-indigo-700">Read more →</a>
+    </article>
+
+    <article id="post-2" class="py-8 border-b border-gray-100">
+      <time id="post-2-date" class="text-sm text-gray-400">March 8, 2026</time>
+      <h2 id="post-2-title" class="text-2xl font-semibold mt-2 mb-3 hover:text-indigo-600 cursor-pointer">Building for the Long Term</h2>
+      <p id="post-2-excerpt" class="text-gray-600 leading-relaxed">Software that lasts is software built with care. Every architectural decision is a bet on the future. Here's how to make those bets wisely...</p>
+      <a id="post-2-link" href="#" class="inline-block mt-3 text-sm text-indigo-600 font-medium hover:text-indigo-700">Read more →</a>
+    </article>
+
+    <article id="post-3" class="py-8">
+      <time id="post-3-date" class="text-sm text-gray-400">February 28, 2026</time>
+      <h2 id="post-3-title" class="text-2xl font-semibold mt-2 mb-3 hover:text-indigo-600 cursor-pointer">Why I Switched to a Static Site</h2>
+      <p id="post-3-excerpt" class="text-gray-600 leading-relaxed">After years of complex CMS setups, I moved everything to plain HTML and CSS. The results surprised me — faster, simpler, and more enjoyable to maintain...</p>
+      <a id="post-3-link" href="#" class="inline-block mt-3 text-sm text-indigo-600 font-medium hover:text-indigo-700">Read more →</a>
+    </article>
+  </main>
+
+  <footer id="footer" class="max-w-2xl mx-auto px-6 py-8 border-t border-gray-100 text-center text-sm text-gray-400">
+    <p id="footer-copy">© 2026 Journal. Written with care.</p>
+  </footer>
+</body>
+</html>

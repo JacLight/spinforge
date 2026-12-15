@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SaaS Landing Page</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+<script src="/api/vs-selector.js" defer></script>
+</head>
+<body class="bg-white text-gray-900">
+  <nav id="navbar" class="fixed w-full bg-white/80 backdrop-blur-md border-b border-gray-100 z-50">
+    <div id="nav-container" class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+      <div id="nav-logo" class="text-xl font-bold text-indigo-600">Acme</div>
+      <div id="nav-links" class="hidden md:flex items-center gap-8">
+        <a href="#features" class="text-sm text-gray-600 hover:text-gray-900">Features</a>
+        <a href="#pricing" class="text-sm text-gray-600 hover:text-gray-900">Pricing</a>
+        <a href="#testimonials" class="text-sm text-gray-600 hover:text-gray-900">Testimonials</a>
+        <button id="nav-cta" class="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700">Get Started</button>
+      </div>
+    </div>
+  </nav>
+
+  <section id="hero" class="pt-32 pb-20 px-6">
+    <div id="hero-container" class="max-w-4xl mx-auto text-center">
+      <div id="hero-badge" class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-sm font-medium mb-6">
+        <span>🚀</span> Now in public beta
+      </div>
+      <h1 id="hero-heading" class="text-5xl md:text-6xl font-bold tracking-tight mb-6">
+        Build faster with <span class="text-indigo-600">Acme Platform</span>
+      </h1>
+      <p id="hero-subheading" class="text-xl text-gray-600 mb-10 max-w-2xl mx-auto">
+        The all-in-one platform that helps teams ship products 10x faster. No complexity, just results.
+      </p>
+      <div id="hero-actions" class="flex items-center justify-center gap-4">
+        <button id="hero-cta-primary" class="px-8 py-3 bg-indigo-600 text-white font-medium rounded-lg hover:bg-indigo-700 shadow-lg shadow-indigo-200">Start Free Trial</button>
+        <button id="hero-cta-secondary" class="px-8 py-3 border border-gray-300 text-gray-700 font-medium rounded-lg hover:bg-gray-50">Watch Demo</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="features" class="py-20 px-6 bg-gray-50">
+    <div id="features-container" class="max-w-6xl mx-auto">
+      <h2 id="features-heading" class="text-3xl font-bold text-center mb-4">Everything you need</h2>
+      <p id="features-subheading" class="text-gray-600 text-center mb-12 max-w-2xl mx-auto">Powerful features to help your team collaborate, build, and ship with confidence.</p>
+      <div id="features-grid" class="grid md:grid-cols-3 gap-8">
+        <div id="feature-1" class="p-6 bg-white rounded-xl border border-gray-200">
+          <div class="w-12 h-12 bg-indigo-100 rounded-lg flex items-center justify-center mb-4 text-2xl">⚡</div>
+          <h3 class="text-lg font-semibold mb-2">Lightning Fast</h3>
+          <p class="text-gray-600 text-sm">Deploy in seconds, not hours. Our optimized pipeline ensures instant delivery.</p>
+        </div>
+        <div id="feature-2" class="p-6 bg-white rounded-xl border border-gray-200">
+          <div class="w-12 h-12 bg-emerald-100 rounded-lg flex items-center justify-center mb-4 text-2xl">🔒</div>
+          <h3 class="text-lg font-semibold mb-2">Enterprise Security</h3>
+          <p class="text-gray-600 text-sm">SOC 2 compliant with end-to-end encryption. Your data stays safe.</p>
+        </div>
+        <div id="feature-3" class="p-6 bg-white rounded-xl border border-gray-200">
+          <div class="w-12 h-12 bg-amber-100 rounded-lg flex items-center justify-center mb-4 text-2xl">📊</div>
+          <h3 class="text-lg font-semibold mb-2">Smart Analytics</h3>
+          <p class="text-gray-600 text-sm">Real-time insights and dashboards to track your team's performance.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="pricing" class="py-20 px-6">
+    <div id="pricing-container" class="max-w-4xl mx-auto text-center">
+      <h2 id="pricing-heading" class="text-3xl font-bold mb-4">Simple, transparent pricing</h2>
+      <p id="pricing-subheading" class="text-gray-600 mb-12">No hidden fees. Cancel anytime.</p>
+      <div id="pricing-grid" class="grid md:grid-cols-3 gap-6">
+        <div id="pricing-free" class="p-8 rounded-xl border border-gray-200">
+          <h3 class="text-lg font-semibold mb-2">Free</h3>
+          <div class="text-4xl font-bold mb-4">$0</div>
+          <p class="text-gray-500 text-sm mb-6">For individuals getting started</p>
+          <button class="w-full py-2 border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50">Get Started</button>
+        </div>
+        <div id="pricing-pro" class="p-8 rounded-xl border-2 border-indigo-600 relative">
+          <div class="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-indigo-600 text-white text-xs font-medium rounded-full">Popular</div>
+          <h3 class="text-lg font-semibold mb-2">Pro</h3>
+          <div class="text-4xl font-bold mb-4">$29<span class="text-lg text-gray-500">/mo</span></div>
+          <p class="text-gray-500 text-sm mb-6">For growing teams</p>
+          <button class="w-full py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700">Start Free Trial</button>
+        </div>
+        <div id="pricing-enterprise" class="p-8 rounded-xl border border-gray-200">
+          <h3 class="text-lg font-semibold mb-2">Enterprise</h3>
+          <div class="text-4xl font-bold mb-4">Custom</div>
+          <p class="text-gray-500 text-sm mb-6">For large organizations</p>
+          <button class="w-full py-2 border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50">Contact Sales</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer id="footer" class="py-12 px-6 bg-gray-900 text-gray-400">
+    <div id="footer-container" class="max-w-6xl mx-auto flex items-center justify-between">
+      <div id="footer-brand" class="text-white font-bold text-lg">Acme</div>
+      <p id="footer-copy" class="text-sm">© 2026 Acme Inc. All rights reserved.</p>
+    </div>
+  </footer>
+</body>
+</html>
